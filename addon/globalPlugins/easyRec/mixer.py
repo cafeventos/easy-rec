@@ -8,9 +8,12 @@ All sound is 16 bit PCM. "Frames" are samples per channel.
 
 from array import array
 
-#: How far (in seconds) a source may be from the clock before it is corrected.
-#: It has to be larger than the usual delivery jitter, and small enough not to be noticed.
-MAX_DEVIATION = 0.06
+#: Weight of each new block in the average of the deviation from the clock.
+SMOOTHING = 0.01
+#: Average deviation from which the drift of a device is compensated, in seconds.
+MAX_DRIFT = 0.0005
+#: Deviation considered a real gap when Windows says that sound was lost, in seconds.
+MAX_REPORTED_JUMP = 0.003
 
 
 def addClipped(a: bytes, b: bytes) -> bytes:
@@ -35,31 +38,50 @@ def addClipped(a: bytes, b: bytes) -> bytes:
 class Track:
 	"""The sound of one source, aligned to the clock of the recording.
 
-	Windows delivers nothing while a source is silent, and each device has its own clock,
-	so the position of each block is checked against the time elapsed since the start.
+	Windows may deliver nothing while a source is silent, may lose some sound when it starts,
+	and each device has its own clock, so the position of each block is checked against its time.
 	"""
 
-	def __init__(self, rate: int, channels: int):
+	def __init__(self, rate: int, channels: int, maxJump: float):
+		"""
+		@param maxJump: how far a block may be from its place, in seconds, before it is moved there at once.
+			It has to be larger than the usual imprecision of the times of the source.
+		"""
 		self._frameSize = channels * 2
-		self._maxDeviation = int(rate * MAX_DEVIATION)
+		self._maxJump = rate * maxJump
+		self._maxReportedJump = min(rate * MAX_REPORTED_JUMP, self._maxJump)
+		self._maxDrift = rate * MAX_DRIFT
+		self._averageDeviation = 0.0
+		self._started = False
 		self._buffer = bytearray()
 		#: Total frames received or filled in since the start.
 		self.position = 0
 
-	def write(self, data: bytes, now: int):
-		"""Adds a block that ended at frame C{now} of the recording."""
-		frames = len(data) // self._frameSize
-		if not frames:
-			return
-		deviation = now - (self.position + frames)
-		if deviation > self._maxDeviation:
-			self.padTo(self.position + deviation)
-		elif deviation < -self._maxDeviation:
-			drop = min(-deviation, frames)
-			data = data[drop * self._frameSize :]
-			frames -= drop
+	def write(self, data: bytes, start: int, lost: bool = False):
+		"""Adds a block.
+
+		@param start: the frame of the recording in which the block was captured. May be negative.
+		@param lost: whether Windows reported that there was a loss before this block.
+		"""
+		deviation = start - self.position
+		if not self._started or abs(deviation) > (self._maxReportedJump if lost else self._maxJump):
+			self._averageDeviation = 0.0
+			if deviation > 0:
+				self.padTo(start)
+			else:
+				data = data[-deviation * self._frameSize :]
+			self._started = bool(data)
+		else:
+			# The clocks of the devices drift apart slowly. One frame at a time, the compensation is not heard.
+			self._averageDeviation += (deviation - self._averageDeviation) * SMOOTHING
+			if self._averageDeviation > self._maxDrift:
+				data = data[: self._frameSize] + data
+				self._averageDeviation -= 1
+			elif self._averageDeviation < -self._maxDrift:
+				data = data[self._frameSize :]
+				self._averageDeviation += 1
 		self._buffer += data
-		self.position += frames
+		self.position += len(data) // self._frameSize
 
 	def padTo(self, position: int):
 		"""Fills with silence up to the given position."""
@@ -97,9 +119,9 @@ class Mixer:
 	Nothing is mixed until L{start} is called, but the tracks can already be written.
 	"""
 
-	def __init__(self, rate: int, channels: int, trackCount: int):
-		self.tracks = [Track(rate, channels) for _i in range(trackCount)]
-		self._delays = [0] * trackCount
+	def __init__(self, tracks: list[Track]):
+		self.tracks = tracks
+		self._delays = [0] * len(tracks)
 		self.position = 0
 
 	def start(self, position: int, delays: list[int]):

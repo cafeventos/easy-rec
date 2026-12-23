@@ -12,6 +12,7 @@ import ctypes
 import threading
 import uuid
 from ctypes import HRESULT, POINTER, Structure, byref, c_uint16, c_uint32, c_int64, c_void_p, c_wchar_p
+from typing import NamedTuple
 
 GUID_BYTES = ctypes.c_byte * 16
 
@@ -46,6 +47,7 @@ AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM = 0x80000000
 AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY = 0x08000000
 AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY = 1
 AUDCLNT_BUFFERFLAGS_SILENT = 2
+AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR = 4
 THREAD_PRIORITY_TIME_CRITICAL = 15
 VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK = "VAD\\Process_Loopback"
 AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1
@@ -54,6 +56,9 @@ PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE = 0
 #: The capture of a process ignores it and uses 30 ms.
 BUFFER_DURATION = 10_000_000
 ACTIVATION_TIMEOUT = 5
+
+#: Units of 100 ns in a second.
+TIME_UNITS = 10_000_000
 
 
 class WAVEFORMATEX(Structure):
@@ -100,7 +105,15 @@ class AUDIOCLIENT_ACTIVATION_PARAMS(Structure):
 	)
 
 
-PKEY_Device_FriendlyName = PROPERTYKEY(_guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14)
+#: Properties that may have the name of a device, from the best to the worst.
+DEVICE_NAME_PROPERTIES = (
+	# PKEY_Device_FriendlyName, such as "Microphone (Realtek High Definition Audio)".
+	PROPERTYKEY(_guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14),
+	# PKEY_Device_DeviceDesc, such as "Microphone".
+	PROPERTYKEY(_guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 2),
+	# PKEY_DeviceInterface_FriendlyName, such as "Realtek High Definition Audio".
+	PROPERTYKEY(_guid("026E516E-B814-414B-83CD-856D6FEF4822"), 2),
+)
 
 _ole32 = ctypes.WinDLL("ole32")
 _kernel32 = ctypes.WinDLL("kernel32")
@@ -133,6 +146,22 @@ _GetCurrentThread.restype = c_void_p
 _SetThreadPriority = _kernel32.SetThreadPriority
 _SetThreadPriority.argtypes = (c_void_p, ctypes.c_int)
 _SetThreadPriority.restype = ctypes.c_int
+
+_QueryPerformanceCounter = _kernel32.QueryPerformanceCounter
+_QueryPerformanceCounter.argtypes = (c_void_p,)
+_QueryPerformanceCounter.restype = ctypes.c_int
+_QueryPerformanceFrequency = _kernel32.QueryPerformanceFrequency
+_QueryPerformanceFrequency.argtypes = (c_void_p,)
+_QueryPerformanceFrequency.restype = ctypes.c_int
+_counterFrequency = c_int64()
+_QueryPerformanceFrequency(byref(_counterFrequency))
+
+
+def clock() -> float:
+	"""The current time in seconds, in the same clock as the blocks of L{Capture.read}."""
+	counter = c_int64()
+	_QueryPerformanceCounter(byref(counter))
+	return counter.value / _counterFrequency.value
 
 
 def raiseThreadPriority():
@@ -220,21 +249,31 @@ def _createEnumerator() -> c_void_p:
 
 
 def _getDeviceName(device: c_void_p) -> str:
+	"""Returns an empty string if the device has no name."""
 	store = c_void_p()
 	_deviceOpenPropertyStore(device, STGM_READ, byref(store))
 	with _owned(store):
-		value = PROPVARIANT()
-		_storeGetValue(store, byref(PKEY_Device_FriendlyName), byref(value))
-		try:
-			if value.vt != VT_LPWSTR or not value.value.pwszVal:
-				return ""
-			return ctypes.wstring_at(value.value.pwszVal)
-		finally:
-			_PropVariantClear(byref(value))
+		for key in DEVICE_NAME_PROPERTIES:
+			value = PROPVARIANT()
+			try:
+				_storeGetValue(store, byref(key), byref(value))
+			except OSError:
+				continue
+			try:
+				if value.vt == VT_LPWSTR and value.value.pwszVal:
+					name = ctypes.wstring_at(value.value.pwszVal).strip()
+					if name:
+						return name
+			finally:
+				_PropVariantClear(byref(value))
+	return ""
 
 
 def listMicrophones() -> list[tuple[str, str]]:
-	"""Returns the identifier and the name of each microphone that is connected and enabled."""
+	"""Returns the identifier and the name of each microphone that is connected and enabled.
+
+	The name is empty if Windows doesn't know it.
+	"""
 	result = []
 	with _owned(_createEnumerator()) as enumerator:
 		collection = c_void_p()
@@ -250,7 +289,11 @@ def listMicrophones() -> list[tuple[str, str]]:
 					_deviceGetId(device, byref(idPointer))
 					deviceId = ctypes.wstring_at(idPointer.value)
 					_CoTaskMemFree(idPointer)
-					result.append((deviceId, _getDeviceName(device) or deviceId))
+					try:
+						name = _getDeviceName(device)
+					except OSError:
+						name = ""
+					result.append((deviceId, name))
 	return result
 
 
@@ -277,7 +320,8 @@ class _CompletionHandler:
 	_AddRef = ctypes.WINFUNCTYPE(c_uint32, c_void_p)
 	_ActivateCompleted = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, c_void_p)
 	_interfaces = tuple(bytes(i) for i in (IID_IUnknown, IID_IAgileObject, IID_ICompletionHandler))
-	#: Objects that Windows may still be using.
+	#: Keeps the objects forever. They are small, and there is no safe moment to free them,
+	#: since the last call that Windows makes to an object is still running when its last reference is released.
 	_alive: set["_CompletionHandler"] = set()
 
 	def __init__(self):
@@ -317,17 +361,6 @@ class _CompletionHandler:
 		self.done.set()
 		return 0
 
-	@classmethod
-	def discardUnused(cls):
-		"""Frees the objects that Windows no longer uses.
-
-		This can't be done when the last reference is released,
-		because at that time the callback that would be freed is still running.
-		"""
-		for handler in tuple(cls._alive):
-			if handler._references <= 0:
-				cls._alive.discard(handler)
-
 
 def _activateProcessLoopback(processId: int) -> c_void_p:
 	params = AUDIOCLIENT_ACTIVATION_PARAMS(
@@ -341,7 +374,6 @@ def _activateProcessLoopback(processId: int) -> c_void_p:
 	activate = ctypes.WinDLL("Mmdevapi").ActivateAudioInterfaceAsync
 	activate.argtypes = (c_wchar_p, c_void_p, c_void_p, c_void_p, c_void_p)
 	activate.restype = HRESULT
-	_CompletionHandler.discardUnused()
 	handler = _CompletionHandler()
 	operation = c_void_p()
 	try:
@@ -365,6 +397,14 @@ def _activateProcessLoopback(processId: int) -> c_void_p:
 		handler._onRelease(None)
 
 
+class Block(NamedTuple):
+	data: bytes
+	#: When it was captured, according to L{clock}.
+	time: float
+	#: Whether some sound was lost before it.
+	lost: bool
+
+
 class Capture:
 	"""A source of sound, delivered in 16 bit PCM at the requested rate and number of channels."""
 
@@ -373,6 +413,8 @@ class Capture:
 		self._capture = c_void_p()
 		self._event = None
 		self._frameSize = channels * 2
+		self._rate = rate
+		self._started = False
 		#: How many times Windows reported that sound was lost.
 		self.lostBlocks = 0
 		try:
@@ -423,24 +465,35 @@ class Capture:
 			channels,
 		)
 
-	def read(self) -> bytes:
+	def read(self) -> list[Block]:
 		"""Returns everything that has been captured since the last call."""
 		blocks = []
 		data = c_void_p()
 		frames = c_uint32()
 		flags = c_uint32()
+		time = c_int64()
 		while True:
 			_captureGetNextPacketSize(self._capture, byref(frames))
 			if not frames.value:
-				return b"".join(blocks)
-			_captureGetBuffer(self._capture, byref(data), byref(frames), byref(flags), None, None)
+				return blocks
+			_captureGetBuffer(self._capture, byref(data), byref(frames), byref(flags), None, byref(time))
 			size = frames.value * self._frameSize
-			if flags.value & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY:
-				self.lostBlocks += 1
-			if flags.value & AUDCLNT_BUFFERFLAGS_SILENT:
-				blocks.append(bytes(size))
-			elif size:
-				blocks.append(ctypes.string_at(data, size))
+			# The first block always has this flag.
+			lost = bool(flags.value & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) and self._started
+			if frames.value:
+				self._started = True
+				self.lostBlocks += lost
+				blocks.append(
+					Block(
+						bytes(size)
+						if flags.value & AUDCLNT_BUFFERFLAGS_SILENT
+						else ctypes.string_at(data, size),
+						clock() - frames.value / self._rate
+						if flags.value & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR or not time.value
+						else time.value / TIME_UNITS,
+						lost,
+					),
+				)
 			_captureReleaseBuffer(self._capture, frames.value)
 
 	def discard(self):

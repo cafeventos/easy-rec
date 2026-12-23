@@ -112,3 +112,6 @@ msgstr "Escolha a pasta das gravações"
 
 msgid "Type the full path of the recordings folder, such as C:\\Recordings"
 msgstr "Digite o caminho completo da pasta das gravações, como C:\\Gravações"
+
+msgid "Unnamed microphone {n}"
+msgstr "Microfone sem nome {n}"
