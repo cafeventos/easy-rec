@@ -67,7 +67,7 @@ def main():
 	print(json.dumps({k: v for k, v in results.items() if k != "recordings"}, ensure_ascii=False, indent=1))
 	check("error" not in results, "test ran to the end")
 	for r in results["recordings"]:
-		name = f"{r['source']} {r['channels']} ch{' busy' if r['busy'] else ''}"
+		name = f"{r['source']} {r['channels']} ch{' busy' if r['busy'] else ''}{'' if r['aligned'] else ' not aligned'}"
 		check(len(r["files"]) == 1, f"{name}: one file {r['files']}")
 		if len(r["files"]) != 1:
 			continue
@@ -84,9 +84,12 @@ def main():
 		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}, repetition {level:.1f} at {delay:.1f} ms")
 		if card == "vbcable" and "Mic" in r["source"]:
 			# This microphone hears everything that is played. The two voices have to sound like one.
-			if r["source"] == "nvdaAndMic":
+			# NVDA alone has a level of up to 5, because of the pitch of its voice.
+			if not r["aligned"]:
+				check(level > 8, f"{name}: without the correction, the voice is repeated")
+			elif r["source"] == "nvdaAndMic":
 				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
-				check(level < 4, f"{name}: the voice is not repeated")
+				check(level < 6, f"{name}: the voice is not repeated")
 		else:
 			check(r["microphoneDelay"] is None, f"{name}: no delay")
 		if r["source"] == "nvda":

@@ -92,19 +92,24 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		wasapi = sys.modules["globalPlugins.easyRec.wasapi"]
 		with wasapi.comThread():
 			self.results["microphones"] = wasapi.listMicrophones()
+		alignment = sys.modules["globalPlugins.easyRec.alignment"]
+		chooseDelay = alignment.chooseDelay
 		conf = config.conf["easyRec"]
 		conf["folder"] = OUTPUT
 		time.sleep(3)
 		cases = [
-			("nvda", True, True, False),
-			("nvda", False, False, False),
-			("nvda", True, True, True),
-			("nvdaAndMic", True, True, False),
-			("nvdaAndMic", False, True, True),
-			("computer", True, True, False),
-			("computerAndMic", False, False, False),
+			("nvda", True, True, False, True),
+			("nvda", False, False, False, True),
+			("nvda", True, True, True, True),
+			("nvdaAndMic", True, True, False, True),
+			("nvdaAndMic", False, True, True, True),
+			# To confirm that the voice would be repeated without the correction.
+			("nvdaAndMic", False, True, False, False),
+			("computer", True, True, False, True),
+			("computerAndMic", False, False, False, True),
 		]
-		for source, stereo, countdown, busy in cases:
+		for source, stereo, countdown, busy, aligned in cases:
+			alignment.chooseDelay = chooseDelay if aligned else lambda measures: None
 			conf["source"], conf["stereo"], conf["countdown"] = source, stereo, countdown
 			before = set(os.listdir(OUTPUT))
 			self.press()
@@ -128,6 +133,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				{
 					"source": source,
 					"busy": busy,
+					"aligned": aligned,
 					"lostBlocks": lastRecorder.lostBlocks,
 					"microphoneDelay": lastRecorder.microphoneDelay,
 					"delayMeasures": lastRecorder.delayMeasures,
