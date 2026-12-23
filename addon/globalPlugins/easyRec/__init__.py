@@ -206,10 +206,4 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				# Translators: error message. {path} is the file that would be recorded.
 				"Could not start the recording. Check the audio devices and whether it is possible to save in {path}",
 			).format(path=options.path)
-		gui.messageBox(
-			message,
-			# Translators: title of the error message.
-			_("Easy Rec error"),
-			wx.OK | wx.ICON_ERROR,
-			gui.mainFrame,
-		)
+		settings.showError(message, gui.mainFrame)

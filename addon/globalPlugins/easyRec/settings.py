@@ -41,6 +41,17 @@ def getFolder() -> str:
 	)
 
 
+def showError(message: str, parent: wx.Window):
+	# Translators: title of the error messages.
+	title = _("Easy Rec error")
+	messageDialog = getattr(gui.message, "MessageDialog", None)
+	if messageDialog and hasattr(messageDialog, "alert"):
+		messageDialog.alert(message, title, parent)
+	else:
+		# Before NVDA 2025.1.
+		gui.messageBox(message, title, wx.OK | wx.ICON_ERROR, parent)
+
+
 class EasyRecPanel(SettingsPanel):
 	title = "Easy Rec"
 
@@ -100,7 +111,7 @@ class EasyRecPanel(SettingsPanel):
 			_("Save recordings in this &folder:"),
 			wx.TextCtrl,
 			value=getFolder(),
-			size=self.scaleSize((300, -1)),
+			size=self.scaleSize((230, -1)),
 		)
 		# Translators: button that opens a dialog to choose the recordings folder.
 		browseButton = folderHelper.addItem(wx.Button(self, label=_("&Browse...")))
@@ -138,12 +149,9 @@ class EasyRecPanel(SettingsPanel):
 	def isValid(self) -> bool:
 		folder = self._folderEdit.GetValue().strip()
 		if folder and not os.path.isabs(folder):
-			gui.messageBox(
+			showError(
 				# Translators: error message.
 				_("Type the full path of the recordings folder, such as C:\\Recordings"),
-				# Translators: title of the error message.
-				_("Easy Rec error"),
-				wx.OK | wx.ICON_ERROR,
 				self,
 			)
 			self._folderEdit.SetFocus()
