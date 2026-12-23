@@ -9,6 +9,7 @@ Has no Windows or NVDA dependency. NumPy is not available in NVDA, so the calcul
 """
 
 from array import array
+from collections import deque
 from collections.abc import Sequence
 from operator import mul
 
@@ -23,11 +24,13 @@ HUM_FILTER = (
 #: Size of the blocks whose level is measured, in frames. 10 ms.
 BLOCK = 441
 #: How many times louder than the noise a block has to be to be considered speech.
-SPEECH_RATIO = 2.5
+SPEECH_RATIO = 2
 #: Volume of what is not speech. Not zero, since complete silence between the words would sound strange.
-CLOSED_VOLUME = 0.2
+CLOSED_VOLUME = 0.3
 #: For how long the volume is kept after the speech, in blocks, so as not to cut the end of the words.
-HOLD = 30
+HOLD = 40
+#: How long before the speech the volume goes up, in blocks. Words often begin with sounds as weak as the noise.
+LOOKAHEAD = 15
 #: How much the volume can go down in each block after that.
 CLOSING_STEP = 0.04
 #: How much the estimated noise can go up in each block. In 10 seconds of continuous speech, it goes up 35%.
@@ -37,12 +40,20 @@ MIN_NOISE = 2.0
 
 
 class NoiseReducer:
-	"""Processes the consecutive blocks of a mono microphone."""
+	"""Processes the consecutive blocks of a mono microphone.
+
+	What comes out is a little late in relation to what goes in, so L{flush} has to be called at the end.
+	"""
 
 	def __init__(self):
 		#: Memory of the filter. None before the first block.
 		self._state: tuple[float, float, float, float] | None = None
 		self._noise: float | None = None
+		#: What is not enough for a whole block yet.
+		self._rest: list[float] = []
+		#: Blocks waiting for what comes after them.
+		self._waiting: deque[list[float]] = deque()
+		#: For how many blocks the volume still has to be kept, from the oldest one waiting.
 		self._hold = 0
 		self._volume = CLOSED_VOLUME
 
@@ -84,32 +95,47 @@ class NoiseReducer:
 			self._noise = max(levels[len(levels) // 4], MIN_NOISE)
 
 	def process(self, data: bytes) -> bytes:
-		samples = self._removeHum(array("h", data))
+		self._rest += self._removeHum(array("h", data))
 		result = array("h")
-		count = max(round(len(samples) / BLOCK), 1)
-		for index in range(count):
-			block = samples[len(samples) * index // count : len(samples) * (index + 1) // count]
-			if block:
-				result.extend(self._adjustVolume(block))
+		end = len(self._rest) // BLOCK * BLOCK
+		for start in range(0, end, BLOCK):
+			block = self._rest[start : start + BLOCK]
+			self._waiting.append(block)
+			if self._isSpeech(block):
+				self._hold = len(self._waiting) + HOLD
+			if len(self._waiting) > LOOKAHEAD:
+				result.extend(self._adjustVolume(self._waiting.popleft()))
+		del self._rest[:end]
 		return result.tobytes()
 
-	def _adjustVolume(self, block: list[float]) -> list[int]:
+	def flush(self) -> bytes:
+		"""Returns what is still missing."""
+		result = array("h")
+		for block in (*self._waiting, self._rest):
+			if block:
+				result.extend(self._adjustVolume(block))
+		self._waiting.clear()
+		self._rest = []
+		return result.tobytes()
+
+	def _isSpeech(self, block: list[float]) -> bool:
 		level = self._level(block)
 		if self._noise is None:
 			self._noise = max(level, MIN_NOISE)
-		if level > self._noise * SPEECH_RATIO:
-			self._hold = HOLD
-		elif self._hold:
-			self._hold -= 1
+		speech = level > self._noise * SPEECH_RATIO
 		if level < self._noise:
 			self._noise = max(self._noise * 0.9 + level * 0.1, MIN_NOISE)
 		else:
 			self._noise *= NOISE_RISE
+		return speech
+
+	def _adjustVolume(self, block: list[float]) -> list[int]:
 		before = self._volume
 		after = self._volume = 1.0 if self._hold else max(before - CLOSING_STEP, CLOSED_VOLUME)
+		self._hold = max(self._hold - 1, 0)
 		if before == after:
 			block = [s * after for s in block] if after != 1 else block
 		else:
 			step = (after - before) / len(block)
 			block = [s * (before + step * i) for i, s in enumerate(block)]
-		return [int(s) if -32768 < s < 32767 else (32767 if s > 0 else -32768) for s in block]
+		return [round(s) if -32768 < s < 32767 else (32767 if s > 0 else -32768) for s in block]

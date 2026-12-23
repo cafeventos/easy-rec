@@ -199,7 +199,7 @@ class NoiseTest(unittest.TestCase):
 		reducer = reducer or noise.NoiseReducer()
 		data = pcm(*map(int, values))
 		size = 2 * self.RATE // 20
-		return samples(b"".join(reducer.process(data[i : i + size]) for i in range(0, len(data), size)))
+		return samples(b"".join(reducer.process(data[i : i + size]) for i in range(0, len(data), size)) + reducer.flush())
 
 	def level(self, values):
 		return (sum(v * v for v in values) / len(values)) ** 0.5
@@ -218,7 +218,16 @@ class NoiseTest(unittest.TestCase):
 		result = self.reduce([h + s for h, s in zip(hum, speech)] + hum, reducer)
 		self.assertAlmostEqual(self.level(result[2000 : self.RATE]) / self.level(speech), 1, delta=0.03)
 		# The hiss continues at a lower volume after the speech.
-		self.assertAlmostEqual(self.level(result[-self.RATE // 4 :]), 4, delta=0.5)
+		self.assertAlmostEqual(self.level(result[-self.RATE // 4 :]), 20 * noise.CLOSED_VOLUME, delta=0.5)
+
+	def test_weakBeginningOfTheWords(self):
+		"""The word starts almost as weak as the noise, 0.1 s before the rest."""
+		hiss = self.wave(1, noise=20)
+		weak = self.wave(0.1, (1000, 30))
+		reducer = noise.NoiseReducer()
+		reducer.learn(pcm(*map(int, hiss)))
+		result = self.reduce(hiss + weak + self.wave(0.5, (1000, 2000)), reducer)
+		self.assertGreater(self.level(result[self.RATE : self.RATE + 4410]) / self.level(weak), 0.9)
 
 	def test_speechWhileLearning(self):
 		reducer = noise.NoiseReducer()
@@ -227,9 +236,14 @@ class NoiseTest(unittest.TestCase):
 		result = self.reduce(self.wave(0.5, noise=20) + speech, reducer)
 		self.assertAlmostEqual(self.level(result[-self.RATE // 2 :]) / self.level(speech), 1, delta=0.03)
 
+	def test_endsRightAfterSpeechStarts(self):
+		for size in (441 * 20, 441 * 20 + 5):
+			self.assertEqual(len(self.reduce(self.wave(0.3, noise=20)[:size - 441] + [3000, -3000] * 221)), size - 441 + 442)
+
 	def test_extremes(self):
 		self.assertEqual(self.reduce([]), [])
 		self.assertEqual(noise.NoiseReducer().process(b""), b"")
+		self.assertEqual(noise.NoiseReducer().flush(), b"")
 		noise.NoiseReducer().learn(b"")
 		self.assertEqual(set(self.reduce([0] * 3000)), {0})
 		loud = self.reduce([32767 if i // 50 % 2 else -32768 for i in range(5000)])

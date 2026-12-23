@@ -278,6 +278,8 @@ class _WavWriter:
 		self._path = path
 		self._channels = channels
 		self._noiseReducer = noiseReducer
+		#: Sound of the computer whose microphone is still in the noise reducer.
+		self._computer = bytearray()
 		self._queue: queue.SimpleQueue[list[bytes] | None] = queue.SimpleQueue()
 		self._thread = threading.Thread(target=self._run, name="easyRec.writer", daemon=True)
 
@@ -295,8 +297,16 @@ class _WavWriter:
 			return computer
 		if self._noiseReducer:
 			microphone = self._noiseReducer.process(microphone)
+		return self._mixProcessed(computer, microphone)
+
+	def _mixProcessed(self, computer: bytes, microphone: bytes) -> bytes:
+		"""Mixes the microphone with the sound of the computer of the same moment, which waits for it."""
+		self._computer += computer
 		if self._channels == 2:
 			microphone = monoToStereo(microphone)
+		size = len(microphone)
+		computer = bytes(self._computer[:size])
+		del self._computer[:size]
 		return addClipped(computer, microphone)
 
 	def _run(self):
@@ -311,6 +321,8 @@ class _WavWriter:
 					# writeframes also updates the header,
 					# so the file remains valid even if the computer is turned off during the recording.
 					file.writeframes(self._mix(*blocks))
+				if self._noiseReducer:
+					file.writeframes(self._mixProcessed(b"", self._noiseReducer.flush()))
 		except Exception as e:
 			self.error = e
 
