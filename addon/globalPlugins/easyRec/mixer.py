@@ -76,6 +76,20 @@ class Track:
 		self._buffer = bytearray()
 		#: Total frames received or filled in since the start.
 		self.position = 0
+		#: The corrections made because the times of the blocks changed, although nothing was lost:
+		#: the position of each one, and by how many frames what comes after it was moved in total, up to it.
+		self._adjustments: list[tuple[int, int]] = []
+
+	def adjustmentSince(self, position: int) -> int:
+		"""Returns by how many frames the current sound was moved compared to that of the given position."""
+		total = self._adjustments[-1][1] if self._adjustments else 0
+		return total - next((t for p, t in reversed(self._adjustments) if p <= position), 0)
+
+	def _adjust(self, data: bytes, frames: int) -> bytes:
+		if frames:
+			total = self._adjustments[-1][1] if self._adjustments else 0
+			self._adjustments.append((self.position, total + frames))
+		return self._move(data, frames)
 
 	def write(self, data: bytes, start: int, lost: bool = False):
 		"""Adds a block.
@@ -91,21 +105,23 @@ class Track:
 		elif self._settling is not None:
 			self._settling.append(deviation)
 			if len(self._settling) == SETTLING_BLOCKS:
-				data = self._move(data, round(sum(self._settling) / SETTLING_BLOCKS))
+				data = self._adjust(data, round(sum(self._settling) / SETTLING_BLOCKS))
 				self._settling = None
 				self._averageDeviation = 0.0
 		elif self._isPersistent(deviation):
-			data = self._move(data, round(sum(self._recent) / PERSISTENT_BLOCKS))
+			data = self._adjust(data, round(sum(self._recent) / PERSISTENT_BLOCKS))
 			self._recent.clear()
 			self._averageDeviation = 0.0
 		else:
 			# The clocks of the devices drift apart slowly. One frame at a time, the compensation is not heard.
 			self._averageDeviation += (deviation - self._averageDeviation) * SMOOTHING
 			if self._averageDeviation > self._maxDrift:
+				# Repeats a frame, which is less noticeable than silence.
 				data = data[: self._frameSize] + data
+				self._adjustments.append((self.position, self.adjustmentSince(-1) + 1))
 				self._averageDeviation -= 1
 			elif self._averageDeviation < -self._maxDrift:
-				data = data[self._frameSize :]
+				data = self._adjust(data, -1)
 				self._averageDeviation += 1
 		self._buffer += data
 		self.position += len(data) // self._frameSize

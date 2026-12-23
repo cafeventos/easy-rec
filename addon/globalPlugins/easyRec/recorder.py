@@ -38,6 +38,8 @@ MIX_DELAY = 0.1
 BEEP_MARGIN = 0.6
 #: How long after each beep its sound is analysed, in seconds. Has to include the whole excerpt that is analysed.
 ANALYSIS_DELAY = 0.45
+#: How long a beep usually takes to be heard, in seconds.
+BEEP_LATENCY = 0.1
 #: How long to wait for the analysis at the end of the countdown, in seconds.
 ANALYSIS_TIMEOUT = 2
 #: How long before the start of the recording the notice is given, in seconds.
@@ -97,6 +99,7 @@ class Recorder(threading.Thread):
 		self.microphoneDelay: int | None = None
 		self._noiseReducer: NoiseReducer | None = None
 		#: What the delay was based on, to investigate problems.
+		self._measures: list[tuple[int, int, float]] = []
 		self.delayMeasures: list[tuple[int, float]] = []
 
 	def stop(self):
@@ -204,7 +207,15 @@ class Recorder(threading.Thread):
 				noticeGiven = True
 				self._onRecording()
 			self._readCaptures()
-		self.microphoneDelay = alignment.chooseDelay(self.delayMeasures)
+		if len(self._captures) == 2:
+			# The times of some microphones take a while to become stable. When they change,
+			# the microphone is moved in relation to the computer, and so is the leak heard in it.
+			microphone = self._tracks.tracks[1]
+			self.delayMeasures = [
+				(delay + microphone.adjustmentSince(position + delay), confidence)
+				for position, delay, confidence in self._measures
+			]
+			self.microphoneDelay = alignment.chooseDelay(self.delayMeasures)
 		delays = [0] * len(self._captures)
 		if self.microphoneDelay:
 			# The sound of the computer waits for the microphone, or the other way round.
@@ -225,7 +236,8 @@ class Recorder(threading.Thread):
 		)
 		if previous:
 			previous.join()
-		self.delayMeasures += measures
+		position = start + round(BEEP_LATENCY * SAMPLE_RATE)
+		self._measures += [(position, *measure) for measure in measures]
 
 	def _writeTo(self, output: "_WavWriter"):
 		tracks = self._tracks

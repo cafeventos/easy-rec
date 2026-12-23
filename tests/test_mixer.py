@@ -113,6 +113,15 @@ class MixerTest(unittest.TestCase):
 			track.write(bytes(2 * 441), i * 441 + (400 if i == 0 else 0))
 		self.assertLess(abs(track.position - 44100), 10)
 
+	def test_adjustmentSince(self):
+		"""The times change by 300 frames, although nothing was lost."""
+		track = mixer.Track(44100, 1, 0.06)
+		for i in range(200):
+			track.write(bytes(2 * 441), i * 441 + (300 if i >= 100 else 0))
+		self.assertEqual(track.adjustmentSince(60 * 441), 300)
+		self.assertEqual(track.adjustmentSince(150 * 441), 0)
+		self.assertEqual(track.position, 200 * 441 + 300)
+
 	def test_delayedTrack(self):
 		m = self.mixer(2)
 		m.tracks[0].write(pcm(*range(100)), 0)

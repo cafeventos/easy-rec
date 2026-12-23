@@ -65,6 +65,7 @@ class LeakyMicrophone:
 		self._origin = None
 		self._position = 0
 		self._leak = {}
+		self._leakEnd = 0
 
 	@property
 	def lostBlocks(self):
@@ -82,7 +83,12 @@ class LeakyMicrophone:
 			return blocks
 		for block in self._computer.read():
 			start = self._index(block.time + self.DELAY)
-			self._leak.update(enumerate(array("h", block.data), start))
+			if abs(start - self._leakEnd) < 0.02 * self.RATE * self._channels:
+				# The times are imprecise, but a real leak has no cuts.
+				start = self._leakEnd
+			samples = array("h", block.data)
+			self._leakEnd = start + len(samples)
+			self._leak.update(enumerate(samples, start))
 		for block in blocks:
 			samples = array("h", block.data)
 			# The times are imprecise, but the sound of a microphone is continuous.
