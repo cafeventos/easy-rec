@@ -43,10 +43,8 @@ jobs:
             Set-ItemProperty -Path $k -Name Value -Value Allow
           }
       - name: Prepare NVDA
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          curl.exe -sSfL -o nvda.exe "https://github.com/nvaccess/nvda/releases/download/release-${{ matrix.nvda }}/nvda_${{ matrix.nvda }}.exe"
+          curl.exe -sSfL -o nvda.exe "https://download.nvaccess.org/releases/${{ matrix.nvda }}/nvda_${{ matrix.nvda }}.exe"
           Start-Process -Wait -FilePath .\nvda.exe -ArgumentList "--create-portable-silent","--portable-path=$pwd\portable","--minimal"
           $c = "$pwd\portable\userConfig"
           New-Item -ItemType Directory -Force "$c\addons" | Out-Null
