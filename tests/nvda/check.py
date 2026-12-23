@@ -27,29 +27,19 @@ def toneLevel(samples):
 	return levels[len(levels) // 4]
 
 
-def repetition(samples):
-	"""How strong a second voice is: the peak of the cepstrum between 3 and 200 ms, compared to the typical value."""
+def separation(computer, microphone):
+	"""How far the voice in the microphone is from the one of the computer, in frames, along the recording."""
+	result = []
 	size = alignment.WINDOW
-	spread = 16
-	total = [0.0] * (size // spread)
-	for start in range(RATE // 2, len(samples) - size, size // 2):
-		window = [
-			s * (0.5 - 0.5 * math.cos(math.tau * i / size)) for i, s in enumerate(samples[start : start + size])
-		]
-		logs = [math.log(abs(v) ** 2 + 1) for v in alignment._fft(list(map(complex, window)))]
-		# Only the frequencies the voice has.
-		low, high = 1500 * size // RATE, 9000 * size // RATE
-		band = logs[low:high]
-		mean = sum(band) / len(band)
-		spectrum = [0j] * size
-		for i, v in enumerate(band):
-			spectrum[low + i] = complex(v - mean) * (1 - math.cos(math.tau * i / len(band))) / len(band)
-		levels = [abs(v) for v in alignment._fft(spectrum)]
-		# In groups, since the delay may vary a little from one window to the next.
-		total = [t + max(levels[i * spread : (i + 1) * spread]) for i, t in enumerate(total)]
-	total = total[int(RATE * 0.003) // spread + 1 : int(RATE * 0.2) // spread]
-	best = max(total)
-	return best / sorted(total)[len(total) // 2], total.index(best) * spread / RATE * 1000 + 3
+	for start in range(0, len(computer) - size, size // 2):
+		if max(map(abs, computer[start : start + size])) > 3500:
+			delay, confidence = alignment._measure(
+				computer[start : start + size],
+				microphone[start : start + size],
+				RATE,
+			)
+			result.append((delay, round(confidence)))
+	return result
 
 
 def main():
@@ -66,7 +56,7 @@ def main():
 
 	print(json.dumps({k: v for k, v in results.items() if k != "recordings"}, ensure_ascii=False, indent=1))
 	check("error" not in results, "test ran to the end")
-	for r in results["recordings"]:
+	for index, r in enumerate(results["recordings"]):
 		name = f"{r['source']} {r['channels']} ch{' busy' if r['busy'] else ''}{'' if r['aligned'] else ' not aligned'}"
 		check(len(r["files"]) == 1, f"{name}: one file {r['files']}")
 		if len(r["files"]) != 1:
@@ -80,17 +70,23 @@ def main():
 		tone = toneLevel(samples)
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
 		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
-		level, delay = repetition(samples)
-		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}, repetition {level:.1f} at {delay:.1f} ms")
-		if card == "vbcable" and "Mic" in r["source"]:
+		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}")
+		if card == "vbcable" and r["source"] == "nvdaAndMic":
 			# This microphone hears everything that is played. The two voices have to sound like one.
-			# NVDA alone has a level of up to 5, because of the pitch of its voice.
-			if not r["aligned"]:
-				check(level > 8, f"{name}: without the correction, the voice is repeated")
-			elif r["source"] == "nvdaAndMic":
+			parts = [
+				array("h", (folder / f"{index}-{part}.pcm").read_bytes())[:: r["channels"]]
+				for part in ("computer", "microphone")
+			]
+			distances = separation(*parts)
+			print(f"     separation of the voices, in frames, and confidence: {distances}")
+			reliable = [d for d, confidence in distances if confidence > 10]
+			check(len(reliable) >= 4, f"{name}: measured the separation")
+			if r["aligned"]:
 				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
-				check(level < 6, f"{name}: the voice is not repeated")
-		else:
+				check(max(map(abs, reliable), default=0) < 44, f"{name}: the voices are less than 1 ms apart")
+			else:
+				check(min(map(abs, reliable), default=0) > 200, f"{name}: without the correction, they are apart")
+		elif card == "mtt" or "Mic" not in r["source"]:
 			check(r["microphoneDelay"] is None, f"{name}: no delay")
 		if r["source"] == "nvda":
 			check(peak > 3500, f"{name}: has speech")

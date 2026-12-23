@@ -94,6 +94,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.results["microphones"] = wasapi.listMicrophones()
 		alignment = sys.modules["globalPlugins.easyRec.alignment"]
 		chooseDelay = alignment.chooseDelay
+		mixer = sys.modules["globalPlugins.easyRec.mixer"]
+		addClipped = mixer.addClipped
+		blocks = []
+
+		def spy(computer, microphone):
+			blocks.append((computer, microphone))
+			return addClipped(computer, microphone)
+
+		mixer.addClipped = spy
 		conf = config.conf["easyRec"]
 		conf["folder"] = OUTPUT
 		time.sleep(3)
@@ -112,6 +121,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			alignment.chooseDelay = chooseDelay if aligned else lambda measures: None
 			conf["source"], conf["stereo"], conf["countdown"] = source, stereo, countdown
 			before = set(os.listdir(OUTPUT))
+			blocks.clear()
 			self.press()
 			time.sleep(3.6 if countdown else 1.2)
 			sentAt = time.perf_counter()
@@ -129,6 +139,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					break
 				time.sleep(0.05)
 			time.sleep(2)
+			# What was mixed, separately, to check whether the two are together.
+			for index, name in enumerate(("computer", "microphone")):
+				path = os.path.join(OUTPUT, f"{len(self.results['recordings'])}-{name}.pcm")
+				if blocks:
+					with open(path, "wb") as f:
+						f.write(b"".join(b[index] for b in blocks))
 			self.results["recordings"].append(
 				{
 					"source": source,
@@ -138,7 +154,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"microphoneDelay": lastRecorder.microphoneDelay,
 					"delayMeasures": lastRecorder.delayMeasures,
 					"channels": 2 if stereo else 1,
-					"files": sorted(set(os.listdir(OUTPUT)) - before),
+					"files": sorted(f for f in set(os.listdir(OUTPUT)) - before if f.endswith(".wav")),
 					"speechToStop": stoppedAt - sentAt,
 				},
 			)
