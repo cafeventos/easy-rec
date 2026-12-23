@@ -87,7 +87,12 @@ def main():
 			check(len(reliable) >= 4, f"{name}: measured the separation")
 			if r["aligned"]:
 				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
-				check(max(map(abs, reliable), default=0) < 44, f"{name}: the voices are less than 1 ms apart")
+				# The simulated leak follows the times of the blocks, which are less precise than a real leak.
+				limit = 2 if r["leaky"] else 1
+				check(
+					max(map(abs, reliable), default=0) < limit * RATE / 1000,
+					f"{name}: the voices are less than {limit} ms apart",
+				)
 			else:
 				check(min(map(abs, reliable), default=0) > 200, f"{name}: without the correction, they are apart")
 		elif card == "mtt" or "Mic" not in r["source"]:
@@ -102,6 +107,8 @@ def main():
 		elif ("Mic" in r["source"]) if card == "vbcable" else ("computer" in r["source"]):
 			check(peak > 3500, f"{name}: has speech")
 			if r["reduceNoise"]:
+				step = RATE // 50
+				print("     level every 20 ms:", [max(samples[i : i + step]) for i in range(0, len(samples), step)])
 				check(20 < tone < previousTone * 0.4, f"{name}: the constant sound is lower")
 			else:
 				check(tone > 300, f"{name}: has the sound of the other program")
