@@ -25,6 +25,9 @@ jobs:
       matrix:
         # The oldest supported version (32 bits) and the current one (64 bits).
         nvda: ["2024.1", "2026.3.3"]
+        # Virtual sound cards, since these machines have none. What is played on VB-CABLE arrives at its microphone,
+        # but Windows only gets silence when it records its output. The other one is the opposite.
+        card: ["vbcable", "mtt"]
     defaults:
       run:
         shell: pwsh
@@ -34,8 +37,26 @@ jobs:
         with:
           name: easyRec
           path: dist
-      # Virtual sound card, since these machines have no sound device.
-      - uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+      - if: matrix.card == 'vbcable'
+        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+      - if: matrix.card == 'mtt'
+        name: Install the virtual sound card
+        timeout-minutes: 3
+        shell: powershell
+        run: |
+          curl.exe -sSfL -o card.zip https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip
+          Expand-Archive card.zip card
+          git clone -q https://github.com/LABSN/sound-ci-helpers devcon
+          git -C devcon checkout -q 8d23f568d34e481a2ce2bc94445795476d29b53a
+          $inf = Get-ChildItem -Recurse card -Filter *.inf | Select-Object -First 1
+          $cat = Get-ChildItem -Recurse card -Filter *.cat | Select-Object -First 1
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher", "LocalMachine")
+          $store.Open("ReadWrite")
+          $store.Add((Get-AuthenticodeSignature $cat.FullName).SignerCertificate)
+          $id = (Select-String -Path $inf.FullName -Pattern "(ROOT\\\w+)" | Select-Object -First 1).Matches[0].Value
+          .\devcon\windows\devcon.exe install $inf.FullName $id
+          Restart-Service AudioEndpointBuilder -Force
+          Start-Service AudioSrv
       - name: Allow the microphone
         run: |
           foreach ($k in "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged") {
@@ -73,12 +94,12 @@ jobs:
           for ($i = 0; $i -lt 150 -and -not (Test-Path out\results.json); $i++) { Start-Sleep 2 }
           Start-Sleep 3
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber
-          python tests\nvda\check.py out
+          python tests\nvda\check.py out ${{ matrix.card }}
       - name: Errors in the NVDA log
         if: always()
         run: if (Test-Path out\nvda.log) { Select-String -Path out\nvda.log -Pattern "ERROR|CRITICAL|easyRec|Traceback" -Context 0,12 | Out-String -Width 220 | Select-Object -First 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.nvda }}
+          name: results-${{ matrix.nvda }}-${{ matrix.card }}
           path: out

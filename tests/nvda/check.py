@@ -1,4 +1,4 @@
-"""Checks the recordings made by easyRecTest: python check.py folder"""
+"""Checks the recordings made by easyRecTest: python check.py folder card"""
 
 import json
 import math
@@ -10,12 +10,12 @@ from array import array
 RATE = 44100
 
 
-def toneShare(samples, rate):
+def toneLevel(samples):
 	"""Level of the 1 kHz tone (Goertzel), averaged over windows of 0.1 s that have no speech."""
-	size = rate // 10
+	size = RATE // 10
 	levels = []
 	for start in range(0, len(samples) - size, size):
-		coefficient = 2 * math.cos(math.tau * 1000 / rate)
+		coefficient = 2 * math.cos(math.tau * 1000 / RATE)
 		a = b = 0.0
 		for s in samples[start : start + size]:
 			a, b = s + coefficient * a - b, a
@@ -27,6 +27,7 @@ def toneShare(samples, rate):
 def main():
 	sys.stdout.reconfigure(encoding="utf-8")
 	folder = pathlib.Path(sys.argv[1])
+	card = sys.argv[2]
 	results = json.loads((folder / "results.json").read_text("utf-8"))
 	failures = []
 
@@ -48,16 +49,17 @@ def main():
 			samples = array("h", f.readframes(f.getnframes()))[:: r["channels"]]
 		check(abs(duration - r["speechToStop"] - 0.6) < 0.35, f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
 		peak = max(map(abs, samples))
-		tone = toneShare(samples, RATE)
+		tone = toneLevel(samples)
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
-		check(peak > 3500, f"{name}: has speech")
 		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
 		if r["source"] == "nvda":
+			check(peak > 3500, f"{name}: has speech")
 			check(tone < 30, f"{name}: does not have the sound of other programs")
-			quiet = [abs(s) for s in samples[: RATE // 4]]
-			check(max(quiet) < 200, f"{name}: starts silent, without beeps")
-		else:
-			check(tone > 300, f"{name}: has the tone")
+			check(max(map(abs, samples[: RATE // 4])) < 200, f"{name}: starts silent, without beeps")
+		# The tone of the other program can only arrive through the microphone or the output, depending on the card.
+		elif ("Mic" in r["source"]) if card == "vbcable" else ("computer" in r["source"]):
+			check(peak > 3500, f"{name}: has speech")
+			check(tone > 300, f"{name}: has the sound of the other program")
 	check(results.get("cancelledFiles") == [], "cancelling creates no file")
 	check(results.get("recorderAfterError") is False, "recorder is free after an error")
 	check((folder / "settings.png").exists(), "settings dialog opened")
