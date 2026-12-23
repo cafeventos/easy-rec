@@ -13,7 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import alignment, wasapi
-from .mixer import Mixer, Track
+from .mixer import Track, TrackGroup, addClipped, monoToStereo
+from .noise import NoiseReducer
 
 SOURCE_NVDA = "nvda"
 SOURCE_NVDA_MIC = "nvdaAndMic"
@@ -59,6 +60,7 @@ class Options:
 	microphone: str
 	channels: int
 	countdown: int
+	reduceNoise: bool
 	path: str
 
 
@@ -93,6 +95,7 @@ class Recorder(threading.Thread):
 		self.lostBlocks = 0
 		#: How many frames later the microphone hears what the computer plays. None if it doesn't hear it.
 		self.microphoneDelay: int | None = None
+		self._noiseReducer: NoiseReducer | None = None
 		#: What the delay was based on, to investigate problems.
 		self.delayMeasures: list[tuple[int, float]] = []
 
@@ -123,7 +126,7 @@ class Recorder(threading.Thread):
 			captures.append(wasapi.Capture.fromComputer(SAMPLE_RATE, o.channels))
 		if o.source in (SOURCE_NVDA_MIC, SOURCE_COMPUTER_MIC):
 			try:
-				captures.append(wasapi.Capture.fromMicrophone(o.microphone, SAMPLE_RATE, o.channels))
+				captures.append(wasapi.Capture.fromMicrophone(o.microphone, SAMPLE_RATE, 1))
 			except OSError as e:
 				raise MicrophoneError from e
 
@@ -134,19 +137,20 @@ class Recorder(threading.Thread):
 			# since a Bluetooth headset may take a while to turn its microphone on.
 			self._openCaptures(captures)
 			self._captures = captures
-			self._mixer = Mixer(
-				[
-					Track(SAMPLE_RATE, self._options.channels, maxJump)
-					for _capture, maxJump in zip(captures, (COMPUTER_MAX_JUMP, MICROPHONE_MAX_JUMP))
-				],
-			)
+			tracks = [Track(SAMPLE_RATE, self._options.channels, COMPUTER_MAX_JUMP)]
+			if len(captures) == 2:
+				# Always mono, so that the voice is in the center.
+				tracks.append(Track(SAMPLE_RATE, 1, MICROPHONE_MAX_JUMP))
+				if self._options.reduceNoise:
+					self._noiseReducer = NoiseReducer()
+			self._tracks = TrackGroup(tracks)
 			wasapi.raiseThreadPriority()
 			for capture in captures:
 				capture.discard()
 			self._clockStart = wasapi.clock()
 			if not self._countDown():
 				return
-			output = _WavWriter(self._options.path, self._options.channels)
+			output = _WavWriter(self._options.path, self._options.channels, self._noiseReducer)
 			try:
 				with output:
 					self._writeTo(output)
@@ -165,12 +169,12 @@ class Recorder(threading.Thread):
 
 	def _readCaptures(self):
 		time.sleep(READ_INTERVAL)
-		for capture, track in zip(self._captures, self._mixer.tracks, strict=True):
+		for capture, track in zip(self._captures, self._tracks.tracks, strict=True):
 			for block in capture.read():
 				track.write(block.data, self._toFrames(block.time), block.lost)
 
 	def _countDown(self) -> bool:
-		"""Beeps, finds the delay of the microphone and prepares the mixer. Returns False if it was cancelled."""
+		"""Beeps, analyses the microphone and prepares the tracks. Returns False if it was cancelled."""
 		begin = wasapi.clock()
 		beeps = [begin + i for i in range(self._options.countdown)] or [begin]
 		end = beeps[-1] + (1 if self._options.countdown else BEEP_MARGIN)
@@ -187,8 +191,8 @@ class Recorder(threading.Thread):
 			elif not beeps and not analysis and len(self._captures) == 2 and now >= lastBeep + ANALYSIS_DELAY:
 				# In another thread because the captures have to be read in the meantime.
 				analysis = threading.Thread(
-					target=self._findDelay,
-					args=[t.peek() for t in self._mixer.tracks],
+					target=self._analyse,
+					args=[t.peek() for t in self._tracks.tracks],
 					name="easyRec.analysis",
 					daemon=True,
 				)
@@ -201,65 +205,80 @@ class Recorder(threading.Thread):
 		if self.microphoneDelay:
 			# The sound of the computer waits for the microphone, or the other way round.
 			delays = [max(self.microphoneDelay, 0), max(-self.microphoneDelay, 0)]
-		self._mixer.start(self._toFrames(wasapi.clock()), delays)
+		self._tracks.start(self._toFrames(wasapi.clock()), delays)
 		return True
 
-	def _findDelay(self, computer: bytes, microphone: bytes):
+	def _analyse(self, computer: bytes, microphone: bytes):
 		self.delayMeasures = alignment.measureDelays(
 			computer,
-			microphone,
 			self._options.channels,
+			microphone,
 			SAMPLE_RATE,
 		)
 		self.microphoneDelay = alignment.chooseDelay(self.delayMeasures)
+		if self._noiseReducer:
+			# The last second is enough.
+			self._noiseReducer.learn(microphone[-2 * SAMPLE_RATE :])
 
 	def _writeTo(self, output: "_WavWriter"):
-		mixer = self._mixer
-		first = mixer.position
+		tracks = self._tracks
+		first = tracks.position
 		last = first + MAX_DATA_SIZE // (self._options.channels * 2)
 		lastMix = 0.0
 
-		def mixTo(moment: float):
-			output.write(mixer.mixTo(min(self._toFrames(moment), last)))
-			self._duration = (mixer.position - first) / SAMPLE_RATE
+		def readTo(moment: float):
+			output.write(tracks.readTo(min(self._toFrames(moment), last)))
+			self._duration = (tracks.position - first) / SAMPLE_RATE
 
 		try:
-			while mixer.position < last and not output.error:
+			while tracks.position < last and not output.error:
 				self._readCaptures()
 				now = wasapi.clock()
 				if self._stopRequested.is_set():
 					# What was playing when the key was pressed still has to arrive.
 					if now >= self._stopTime + MIX_DELAY:
-						mixTo(self._stopTime)
+						readTo(self._stopTime)
 						return
 				elif now >= lastMix + MIX_INTERVAL:
 					lastMix = now
-					mixTo(now - MIX_DELAY)
+					readTo(now - MIX_DELAY)
 		except OSError:
 			# A device was probably disconnected. What had already arrived is kept.
-			mixTo(wasapi.clock())
+			readTo(wasapi.clock())
 			raise
 
 
 class _WavWriter:
-	"""Writes a WAV file in another thread, so that a slow disk doesn't delay the capture."""
+	"""Mixes the tracks and writes a WAV file, in another thread, so as not to delay the capture."""
 
-	def __init__(self, path: str, channels: int):
+	def __init__(self, path: str, channels: int, noiseReducer: NoiseReducer | None):
 		#: The error that ended the writing, if any. It is raised at the end of the block.
 		self.error: Exception | None = None
 		#: Whether the file could be created.
 		self.opened = False
 		self._path = path
 		self._channels = channels
-		self._queue: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
+		self._noiseReducer = noiseReducer
+		self._queue: queue.SimpleQueue[list[bytes] | None] = queue.SimpleQueue()
 		self._thread = threading.Thread(target=self._run, name="easyRec.writer", daemon=True)
 
 	def __enter__(self) -> "_WavWriter":
 		self._thread.start()
 		return self
 
-	def write(self, data: bytes):
-		self._queue.put(data)
+	def write(self, blocks: list[bytes]):
+		"""@param blocks: the sound of the computer and, optionally, of the microphone, which is mono."""
+		if blocks:
+			self._queue.put(blocks)
+
+	def _mix(self, computer: bytes, microphone: bytes | None = None) -> bytes:
+		if microphone is None:
+			return computer
+		if self._noiseReducer:
+			microphone = self._noiseReducer.process(microphone)
+		if self._channels == 2:
+			microphone = monoToStereo(microphone)
+		return addClipped(computer, microphone)
 
 	def _run(self):
 		try:
@@ -269,10 +288,10 @@ class _WavWriter:
 				file.setnchannels(self._channels)
 				file.setsampwidth(2)
 				file.setframerate(SAMPLE_RATE)
-				while (data := self._queue.get()) is not None:
+				while (blocks := self._queue.get()) is not None:
 					# writeframes also updates the header,
 					# so the file remains valid even if the computer is turned off during the recording.
-					file.writeframes(data)
+					file.writeframes(self._mix(*blocks))
 		except Exception as e:
 			self.error = e
 

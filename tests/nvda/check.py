@@ -65,7 +65,8 @@ def main():
 			check((f.getframerate(), f.getnchannels(), f.getsampwidth()) == (RATE, r["channels"], 2), f"{name}: format")
 			duration = f.getnframes() / f.getframerate()
 			samples = array("h", f.readframes(f.getnframes()))[:: r["channels"]]
-		check(abs(duration - r["speechToStop"] - 0.6) < 0.5, f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
+		# Simulating the leak slows down the analysis of the beeps, and the recording may start later.
+		check(abs(duration - r["speechToStop"] - 0.6) < (1 if r["leaky"] else 0.5), f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
 		peak = max(map(abs, samples))
 		tone = toneLevel(samples)
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
@@ -100,7 +101,11 @@ def main():
 		# The tone of the other program can only arrive through the microphone or the output, depending on the card.
 		elif ("Mic" in r["source"]) if card == "vbcable" else ("computer" in r["source"]):
 			check(peak > 3500, f"{name}: has speech")
-			check(tone > 300, f"{name}: has the sound of the other program")
+			if r["reduceNoise"]:
+				check(20 < tone < previousTone * 0.4, f"{name}: the constant sound is lower")
+			else:
+				check(tone > 300, f"{name}: has the sound of the other program")
+				previousTone = tone
 	check(results.get("cancelledFiles") == [], "cancelling creates no file")
 	check(results.get("recorderAfterError") is False, "recorder is free after an error")
 	check((folder / "settings.png").exists(), "settings dialog opened")

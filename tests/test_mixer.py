@@ -1,5 +1,6 @@
-"""Tests of the timeline and the mixing. Run with: python -m unittest discover tests"""
+"""Tests of the timeline, the alignment and the noise reduction. Run with: python -m unittest discover tests"""
 
+import functools
 import importlib.util
 import math
 import pathlib
@@ -20,6 +21,7 @@ def load(name):
 
 mixer = load("mixer")
 alignment = load("alignment")
+noise = load("noise")
 
 
 def pcm(*samples):
@@ -30,6 +32,10 @@ def samples(data):
 	return array("h", data).tolist()
 
 
+def mixed(blocks):
+	return samples(functools.reduce(mixer.addClipped, blocks))
+
+
 class MixerTest(unittest.TestCase):
 	def test_addClipped(self):
 		self.assertEqual(
@@ -37,21 +43,24 @@ class MixerTest(unittest.TestCase):
 			[3, 32767, -32768, 0],
 		)
 
+	def test_monoToStereo(self):
+		self.assertEqual(samples(mixer.monoToStereo(pcm(1, -2))), [1, 1, -2, -2])
+
 	def mixer(self, count, maxJump=0.02):
-		return mixer.Mixer([mixer.Track(1000, 1, maxJump) for _i in range(count)])
+		return mixer.TrackGroup([mixer.Track(1000, 1, maxJump) for _i in range(count)])
 
 	def test_silentSourceIsFilled(self):
 		m = self.mixer(2)
 		m.tracks[0].write(pcm(*[7] * 100), 0)
-		self.assertEqual(samples(m.mixTo(100)), [7] * 100)
-		self.assertEqual(m.mixTo(100), b"")
+		self.assertEqual(mixed(m.readTo(100)), [7] * 100)
+		self.assertEqual(m.readTo(100), [])
 
 	def test_soundAfterGapKeepsItsTime(self):
 		m = self.mixer(1)
 		m.tracks[0].write(pcm(*[8] * 10), 0)
-		result = samples(m.mixTo(400))
+		result = mixed(m.readTo(400))
 		m.tracks[0].write(pcm(*[9] * 20), 500)
-		result += samples(m.mixTo(520))
+		result += mixed(m.readTo(520))
 		self.assertEqual(result, [8] * 10 + [0] * 490 + [9] * 20)
 
 	def test_reportedLoss(self):
@@ -59,20 +68,20 @@ class MixerTest(unittest.TestCase):
 			m = self.mixer(1)
 			m.tracks[0].write(pcm(*[1] * 10), 0)
 			m.tracks[0].write(pcm(*[2] * 10), 20, lost)
-			self.assertEqual(samples(m.mixTo(m.tracks[0].position)), expected)
+			self.assertEqual(mixed(m.readTo(m.tracks[0].position)), expected)
 
 	def test_blockFromBeforeTheStart(self):
 		m = self.mixer(1)
 		m.tracks[0].write(pcm(*range(10)), -30)
 		m.tracks[0].write(pcm(*range(10)), -4)
-		self.assertEqual(samples(m.mixTo(6)), [4, 5, 6, 7, 8, 9])
+		self.assertEqual(mixed(m.readTo(6)), [4, 5, 6, 7, 8, 9])
 
 	def test_jitterDoesNotCut(self):
 		m = self.mixer(1)
 		expected = list(range(1, 401))
 		for i, late in enumerate((0, 15, -5, 10)):
 			m.tracks[0].write(pcm(*expected[i * 100 : i * 100 + 100]), i * 100 + late)
-		self.assertEqual(samples(m.mixTo(400)), expected)
+		self.assertEqual(mixed(m.readTo(400)), expected)
 
 	def test_driftIsCompensated(self):
 		for drift in (-0.0001, 0.0001):
@@ -90,11 +99,11 @@ class MixerTest(unittest.TestCase):
 
 	def test_impreciseTimesDoNotDistort(self):
 		track = mixer.Track(44100, 1, 0.06)
-		noise = random.Random(1)
+		rng = random.Random(1)
 		positions = []
 		for i in range(3000):
 			# Up to 1.5 ms, in waves, as in a virtual machine.
-			track.write(bytes(2 * 441), i * 441 + round(50 * math.sin(i / 8) + noise.gauss(0, 15)))
+			track.write(bytes(2 * 441), i * 441 + round(50 * math.sin(i / 8) + rng.gauss(0, 15)))
 			positions.append(track.position - (i + 1) * 441)
 		self.assertLessEqual(len(set(positions[60:])), 2)
 
@@ -109,13 +118,13 @@ class MixerTest(unittest.TestCase):
 		m.tracks[0].write(pcm(*range(100)), 0)
 		m.tracks[1].write(pcm(*[0] * 7, *range(93)), 0)
 		m.start(50, [7, 0])
-		self.assertEqual(samples(m.mixTo(90)), [2 * i for i in range(43, 83)])
+		self.assertEqual(mixed(m.readTo(90)), [2 * i for i in range(43, 83)])
 
 	def test_delayLongerThanTheTrack(self):
 		m = self.mixer(1)
 		m.tracks[0].write(pcm(*[5] * 10), 0)
 		m.start(5, [8])
-		self.assertEqual(samples(m.mixTo(18)), [0] * 3 + [5] * 10)
+		self.assertEqual(mixed(m.readTo(18)), [0] * 3 + [5] * 10)
 
 
 class AlignmentTest(unittest.TestCase):
@@ -126,36 +135,89 @@ class AlignmentTest(unittest.TestCase):
 		reference = array("h", bytes(2 * 44100 * 27 // 10))
 		for start in (4000, 48100, 92200):
 			reference[start : start + len(beep)] = beep
-		noise = random.Random(1)
+		rng = random.Random(1)
 		microphone = [
-			int((reference[i - delay] if i >= delay else 0) * volume + noise.gauss(0, 20))
+			int((reference[i - delay] if i >= delay else 0) * volume + rng.gauss(0, 20))
 			for i in range(len(reference))
 		]
 		return reference.tobytes(), pcm(*microphone)
 
-	def findDelay(self, *args):
-		return alignment.chooseDelay(alignment.measureDelays(*args))
+	def findDelay(self, reference, microphone):
+		return alignment.chooseDelay(alignment.measureDelays(reference, 1, microphone, 44100))
 
 	def test_leak(self):
-		self.assertEqual(self.findDelay(*self.beeps(1036, 0.05), 1, 44100), 1036)
+		self.assertEqual(self.findDelay(*self.beeps(1036, 0.05)), 1036)
 
 	def test_silentComputerAfterTheLastBeep(self):
 		reference, microphone = self.beeps(1561, 0.05)
-		self.assertEqual(self.findDelay(reference[: 2 * 97000], microphone, 1, 44100), 1561)
+		self.assertEqual(self.findDelay(reference[: 2 * 97000], microphone), 1561)
 		# When there is no countdown, there is a single beep.
 		start = 2 * 88200
-		self.assertEqual(self.findDelay(reference[start : 2 * 97000], microphone[start:], 1, 44100), 1561)
+		self.assertEqual(self.findDelay(reference[start : 2 * 97000], microphone[start:]), 1561)
 
 	def test_firstDelaysDiffer(self):
 		self.assertEqual(alignment.chooseDelay([(1500, 400), (1561, 380)]), 1561)
 		self.assertIsNone(alignment.chooseDelay([(1500, 50), (400, 40)]))
 
 	def test_noLeak(self):
-		self.assertIsNone(self.findDelay(*self.beeps(1036, 0), 1, 44100))
+		self.assertIsNone(self.findDelay(*self.beeps(1036, 0)))
 
 	def test_silence(self):
-		self.assertIsNone(self.findDelay(bytes(100000), bytes(100000), 1, 44100))
-		self.assertIsNone(self.findDelay(b"", b"", 2, 44100))
+		self.assertIsNone(self.findDelay(bytes(100000), bytes(100000)))
+		self.assertIsNone(self.findDelay(b"", b""))
+
+
+class NoiseTest(unittest.TestCase):
+	RATE = 44100
+
+	def wave(self, seconds, *parts, noise=0):
+		"""Sum of sines, each with a frequency and an amplitude, and of a hiss."""
+		rng = random.Random(1)
+		return [
+			sum(a * math.sin(math.tau * f * i / self.RATE + 1) for f, a in parts) + rng.gauss(0, noise)
+			for i in range(int(seconds * self.RATE))
+		]
+
+	def reduce(self, values, reducer=None):
+		"""Processes in blocks of 50 ms, as in the recording."""
+		reducer = reducer or noise.NoiseReducer()
+		data = pcm(*map(int, values))
+		size = 2 * self.RATE // 20
+		return samples(b"".join(reducer.process(data[i : i + size]) for i in range(0, len(data), size)))
+
+	def level(self, values):
+		return (sum(v * v for v in values) / len(values)) ** 0.5
+
+	def test_hum(self):
+		result = self.reduce(self.wave(1, (60, 450)))
+		self.assertEqual(len(result), self.RATE)
+		self.assertLess(self.level(result), 450 / 2**0.5 / 40)
+		self.assertLess(max(map(abs, result)), 60)
+
+	def test_speechIsKept(self):
+		hum = self.wave(1, (60, 450), noise=20)
+		speech = self.wave(1, (150, 3000), (1000, 2000), (5000, 500))
+		reducer = noise.NoiseReducer()
+		reducer.learn(pcm(*map(int, hum)))
+		result = self.reduce([h + s for h, s in zip(hum, speech)] + hum, reducer)
+		self.assertAlmostEqual(self.level(result[2000 : self.RATE]) / self.level(speech), 1, delta=0.03)
+		# The hiss continues at a lower volume after the speech.
+		self.assertAlmostEqual(self.level(result[-self.RATE // 4 :]), 4, delta=0.5)
+
+	def test_speechWhileLearning(self):
+		reducer = noise.NoiseReducer()
+		reducer.learn(pcm(*map(int, self.wave(1, (300, 3000)))))
+		speech = self.wave(1, (300, 3000))
+		result = self.reduce(self.wave(0.5, noise=20) + speech, reducer)
+		self.assertAlmostEqual(self.level(result[-self.RATE // 2 :]) / self.level(speech), 1, delta=0.03)
+
+	def test_extremes(self):
+		self.assertEqual(self.reduce([]), [])
+		self.assertEqual(noise.NoiseReducer().process(b""), b"")
+		noise.NoiseReducer().learn(b"")
+		self.assertEqual(set(self.reduce([0] * 3000)), {0})
+		loud = self.reduce([32767 if i // 50 % 2 else -32768 for i in range(5000)])
+		self.assertEqual(len(loud), 5000)
 
 
 if __name__ == "__main__":

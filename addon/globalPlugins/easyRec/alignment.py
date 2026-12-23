@@ -92,14 +92,14 @@ def _measure(reference: array, microphone: array, rate: int) -> tuple[int, float
 	return best, response[best] / (sorted(response)[WINDOW // 2] or 1)
 
 
-def measureDelays(reference: bytes, microphone: bytes, channels: int, rate: int) -> list[tuple[int, float]]:
+def measureDelays(reference: bytes, referenceChannels: int, microphone: bytes, rate: int) -> list[tuple[int, float]]:
 	"""Measures how many frames later the loudest sounds of the reference appear in the microphone.
 
-	Both are 16 bit PCM that start at the same moment.
+	Both are 16 bit PCM that start at the same moment. The microphone is mono.
 	Returns the delay found in each excerpt and how much it stands out from the others.
 	"""
-	ref = array("h", reference)[::channels]
-	mic = array("h", microphone)[::channels]
+	ref = array("h", reference)[::referenceChannels]
+	mic = array("h", microphone)
 	# Windows delivers nothing while the computer is silent, so the reference may end right after the last beep.
 	size = max(len(ref), len(mic))
 	for signal in (ref, mic):

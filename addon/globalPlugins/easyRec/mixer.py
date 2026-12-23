@@ -43,6 +43,14 @@ def addClipped(a: bytes, b: bytes) -> bytes:
 	).tobytes()
 
 
+def monoToStereo(data: bytes) -> bytes:
+	mono = array("h", data)
+	stereo = array("h", bytes(2 * len(data)))
+	stereo[::2] = mono
+	stereo[1::2] = mono
+	return stereo.tobytes()
+
+
 class Track:
 	"""The sound of one source, aligned to the clock of the recording.
 
@@ -145,10 +153,10 @@ class Track:
 		return data
 
 
-class Mixer:
-	"""Joins the tracks in a single sequence of blocks.
+class TrackGroup:
+	"""Keeps the tracks together.
 
-	Nothing is mixed until L{start} is called, but the tracks can already be written.
+	Nothing can be read until L{start} is called, but the tracks can already be written.
 	"""
 
 	def __init__(self, tracks: list[Track]):
@@ -157,7 +165,7 @@ class Mixer:
 		self.position = 0
 
 	def start(self, position: int, delays: list[int]):
-		"""Sets where the mix starts.
+		"""Sets where the reading starts.
 
 		@param delays: how many frames to delay each track, 0 or more.
 		"""
@@ -166,15 +174,17 @@ class Mixer:
 		for track, delay in zip(self.tracks, delays, strict=True):
 			track.seek(position - delay)
 
-	def mixTo(self, position: int) -> bytes:
-		"""Returns the mixed sound from the end of the last call up to the given position."""
+	def readTo(self, position: int) -> list[bytes]:
+		"""Returns the sound of each track from the end of the last call up to the given position.
+
+		All blocks have the same number of frames. Returns an empty list if there is nothing new.
+		"""
 		frames = position - self.position
 		if frames <= 0:
-			return b""
-		result = b""
+			return []
+		blocks = []
 		for track, delay in zip(self.tracks, self._delays, strict=True):
 			track.padTo(position - delay)
-			block = track.read(frames)
-			result = addClipped(result, block) if result else block
+			blocks.append(track.read(frames))
 		self.position = position
-		return result
+		return blocks

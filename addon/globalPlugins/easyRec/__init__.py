@@ -136,6 +136,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			microphone=conf["microphone"],
 			channels=2 if conf["stereo"] else 1,
 			countdown=COUNTDOWN_SECONDS if conf["countdown"] else 0,
+			reduceNoise=conf["reduceNoise"],
 			path=os.path.join(settings.getFolder(), fileName),
 		)
 		self._recorder = recorder.Recorder(

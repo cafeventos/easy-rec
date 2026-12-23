@@ -27,6 +27,7 @@ CONFIG_SPEC = {
 	"microphoneName": 'string(default="")',
 	"stereo": "boolean(default=True)",
 	"countdown": "boolean(default=True)",
+	"reduceNoise": "boolean(default=True)",
 	# Empty means the default folder.
 	"folder": 'string(default="")',
 }
@@ -87,6 +88,12 @@ class EasyRecPanel(SettingsPanel):
 		)
 		self._microphoneChoice.SetSelection([m for m, _name in self._microphones].index(conf["microphone"]))
 
+		self._reduceNoiseCheckBox = helper.addItem(
+			# Translators: label of a setting.
+			wx.CheckBox(self, label=_("&Reduce the background noise of the microphone")),
+		)
+		self._reduceNoiseCheckBox.SetValue(conf["reduceNoise"])
+
 		self._channelsChoice = helper.addLabeledControl(
 			# Translators: label of a setting.
 			_("&Channels:"),
@@ -136,7 +143,9 @@ class EasyRecPanel(SettingsPanel):
 
 	def _onSourceChange(self, evt):
 		source = self._sources[self._sourceChoice.GetSelection()][0]
-		self._microphoneChoice.Enable(source in (recorder.SOURCE_NVDA_MIC, recorder.SOURCE_COMPUTER_MIC))
+		hasMicrophone = source in (recorder.SOURCE_NVDA_MIC, recorder.SOURCE_COMPUTER_MIC)
+		self._microphoneChoice.Enable(hasMicrophone)
+		self._reduceNoiseCheckBox.Enable(hasMicrophone)
 
 	def _onBrowse(self, evt):
 		with wx.DirDialog(
@@ -168,6 +177,7 @@ class EasyRecPanel(SettingsPanel):
 			conf["microphone"] = microphoneId
 			conf["microphoneName"] = microphoneName
 		conf["stereo"] = bool(self._channelsChoice.GetSelection())
+		conf["reduceNoise"] = self._reduceNoiseCheckBox.GetValue()
 		conf["countdown"] = self._countdownCheckBox.GetValue()
 		folder = self._folderEdit.GetValue().strip()
 		if folder != getFolder():

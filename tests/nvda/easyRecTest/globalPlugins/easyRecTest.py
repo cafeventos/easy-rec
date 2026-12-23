@@ -150,15 +150,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.results["microphones"] = wasapi.listMicrophones()
 		alignment = sys.modules["globalPlugins.easyRec.alignment"]
 		chooseDelay = alignment.chooseDelay
-		mixer = sys.modules["globalPlugins.easyRec.mixer"]
-		addClipped = mixer.addClipped
+		recorder = sys.modules["globalPlugins.easyRec.recorder"]
+		addClipped = recorder.addClipped
 		blocks = []
 
 		def spy(computer, microphone):
 			blocks.append((computer, microphone))
 			return addClipped(computer, microphone)
 
-		mixer.addClipped = spy
+		recorder.addClipped = spy
 		conf = config.conf["easyRec"]
 		conf["folder"] = OUTPUT
 		time.sleep(3)
@@ -196,6 +196,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				time.sleep(3)
 			alignment.chooseDelay = chooseDelay if aligned else lambda measures: None
 			conf["source"], conf["stereo"], conf["countdown"] = source, stereo, countdown
+			# The tone of the other program is constant, so it is considered noise.
+			conf["reduceNoise"] = reduceNoise = leaky or caseIndex == 4
 			before = set(os.listdir(OUTPUT))
 			blocks.clear()
 			self.press()
@@ -227,6 +229,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"busy": busy,
 					"aligned": aligned,
 					"leaky": leaky,
+					"reduceNoise": reduceNoise,
 					"lostBlocks": lastRecorder.lostBlocks,
 					"microphoneDelay": lastRecorder.microphoneDelay,
 					"delayMeasures": lastRecorder.delayMeasures,
@@ -254,7 +257,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		time.sleep(2)
 		self.results["recorderAfterError"] = easyRec._recorder is not None
 		conf["microphone"] = conf["microphoneName"] = conf["folder"] = ""
-		conf["stereo"] = True
+		conf["stereo"] = conf["reduceNoise"] = True
 		wx.CallAfter(easyRec._onSettingsMenu, None)
 		time.sleep(4)
 		onMain(self.saveSettingsDialog)

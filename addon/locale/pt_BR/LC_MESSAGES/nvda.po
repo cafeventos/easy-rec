@@ -115,3 +115,6 @@ msgstr "Digite o caminho completo da pasta das gravações, como C:\\Gravações
 
 msgid "Unnamed microphone {n}"
 msgstr "Microfone sem nome {n}"
+
+msgid "&Reduce the background noise of the microphone"
+msgstr "Reduzir o ruído de &fundo do microfone"
