@@ -96,23 +96,27 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		conf["folder"] = OUTPUT
 		time.sleep(3)
 		cases = [
-			("nvda", "44100", True, True),
-			("nvda", "44100", False, True),
-			("nvda", "16000", True, False),
-			("nvda", "16000", False, True),
-			("nvdaAndMic", "44100", True, True),
-			("nvdaAndMic", "16000", False, True),
-			("computer", "44100", True, True),
-			("computerAndMic", "16000", False, False),
+			("nvda", True, True, False),
+			("nvda", False, False, False),
+			("nvda", True, True, True),
+			("nvdaAndMic", True, True, False),
+			("nvdaAndMic", False, True, True),
+			("computer", True, True, False),
+			("computerAndMic", False, False, False),
 		]
-		for source, rate, stereo, countdown in cases:
-			conf["source"], conf["sampleRate"], conf["stereo"], conf["countdown"] = source, rate, stereo, countdown
+		for source, stereo, countdown, busy in cases:
+			conf["source"], conf["stereo"], conf["countdown"] = source, stereo, countdown
 			before = set(os.listdir(OUTPUT))
 			self.press()
 			time.sleep(3.6 if countdown else 1)
 			sentAt = time.perf_counter()
 			onMain(lambda: speech.speakMessage(SENTENCE))
-			time.sleep(4)
+			if busy:
+				# Keeps the main thread of NVDA occupied, as when it reads a large page.
+				for _i in range(8):
+					onMain(lambda: [str(i) for i in range(1_500_000)])
+			time.sleep(max(sentAt + 4 - time.perf_counter(), 0))
+			lastRecorder = easyRec._recorder
 			self.press()
 			stoppedAt = time.perf_counter()
 			for _i in range(100):
@@ -123,7 +127,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.results["recordings"].append(
 				{
 					"source": source,
-					"rate": int(rate),
+					"busy": busy,
+					"lostBlocks": lastRecorder.lostBlocks,
 					"channels": 2 if stereo else 1,
 					"files": sorted(set(os.listdir(OUTPUT)) - before),
 					"speechToStop": stoppedAt - sentAt,

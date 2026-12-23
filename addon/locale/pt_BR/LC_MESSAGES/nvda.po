@@ -83,15 +83,6 @@ msgstr "&O que gravar:"
 msgid "&Microphone:"
 msgstr "&Microfone:"
 
-msgid "44.1 kHz, 16 bits (best quality)"
-msgstr "44,1 kHz, 16 bits (melhor qualidade)"
-
-msgid "16 kHz, 16 bits (smaller file)"
-msgstr "16 kHz, 16 bits (arquivo menor)"
-
-msgid "Sound &quality:"
-msgstr "&Qualidade do som:"
-
 msgid "&Channels:"
 msgstr "C&anais:"
 

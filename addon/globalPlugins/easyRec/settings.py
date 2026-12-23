@@ -25,7 +25,6 @@ CONFIG_SPEC = {
 	# Empty means the Windows default.
 	"microphone": 'string(default="")',
 	"microphoneName": 'string(default="")',
-	"sampleRate": 'option("44100", "16000", default="44100")',
 	"stereo": "boolean(default=True)",
 	"countdown": "boolean(default=True)",
 	# Empty means the default folder.
@@ -76,20 +75,6 @@ class EasyRecPanel(SettingsPanel):
 			choices=[name for _id, name in self._microphones],
 		)
 		self._microphoneChoice.SetSelection([m for m, _name in self._microphones].index(conf["microphone"]))
-
-		self._rates = (
-			# Translators: option of sound quality.
-			("44100", _("44.1 kHz, 16 bits (best quality)")),
-			# Translators: option of sound quality.
-			("16000", _("16 kHz, 16 bits (smaller file)")),
-		)
-		self._rateChoice = helper.addLabeledControl(
-			# Translators: label of a setting.
-			_("Sound &quality:"),
-			wx.Choice,
-			choices=[label for _rate, label in self._rates],
-		)
-		self._rateChoice.SetSelection([r for r, _label in self._rates].index(conf["sampleRate"]))
 
 		self._channelsChoice = helper.addLabeledControl(
 			# Translators: label of a setting.
@@ -172,7 +157,6 @@ class EasyRecPanel(SettingsPanel):
 		if microphoneId != conf["microphone"]:
 			conf["microphone"] = microphoneId
 			conf["microphoneName"] = microphoneName
-		conf["sampleRate"] = self._rates[self._rateChoice.GetSelection()][0]
 		conf["stereo"] = bool(self._channelsChoice.GetSelection())
 		conf["countdown"] = self._countdownCheckBox.GetValue()
 		folder = self._folderEdit.GetValue().strip()

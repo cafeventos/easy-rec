@@ -7,6 +7,8 @@ import sys
 import wave
 from array import array
 
+RATE = 44100
+
 
 def toneShare(samples, rate):
 	"""Level of the 1 kHz tone (Goertzel), averaged over windows of 0.1 s that have no speech."""
@@ -36,22 +38,23 @@ def main():
 	print(json.dumps({k: v for k, v in results.items() if k != "recordings"}, ensure_ascii=False, indent=1))
 	check("error" not in results, "test ran to the end")
 	for r in results["recordings"]:
-		name = f"{r['source']} {r['rate']} Hz {r['channels']} ch"
+		name = f"{r['source']} {r['channels']} ch{' busy' if r['busy'] else ''}"
 		check(len(r["files"]) == 1, f"{name}: one file {r['files']}")
 		if len(r["files"]) != 1:
 			continue
 		with wave.open(str(folder / r["files"][0])) as f:
-			check((f.getframerate(), f.getnchannels(), f.getsampwidth()) == (r["rate"], r["channels"], 2), f"{name}: format")
+			check((f.getframerate(), f.getnchannels(), f.getsampwidth()) == (RATE, r["channels"], 2), f"{name}: format")
 			duration = f.getnframes() / f.getframerate()
 			samples = array("h", f.readframes(f.getnframes()))[:: r["channels"]]
 		check(abs(duration - r["speechToStop"] - 0.6) < 0.35, f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
 		peak = max(map(abs, samples))
-		tone = toneShare(samples, r["rate"])
-		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: r['rate'] // 20]))}")
+		tone = toneShare(samples, RATE)
+		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
 		check(peak > 3500, f"{name}: has speech")
+		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
 		if r["source"] == "nvda":
 			check(tone < 30, f"{name}: does not have the sound of other programs")
-			quiet = [abs(s) for s in samples[: r["rate"] // 4]]
+			quiet = [abs(s) for s in samples[: RATE // 4]]
 			check(max(quiet) < 200, f"{name}: starts silent, without beeps")
 		else:
 			check(tone > 300, f"{name}: has the tone")

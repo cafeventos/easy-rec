@@ -44,11 +44,14 @@ AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000
 AUDCLNT_STREAMFLAGS_EVENTCALLBACK = 0x00040000
 AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM = 0x80000000
 AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY = 0x08000000
+AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY = 1
 AUDCLNT_BUFFERFLAGS_SILENT = 2
+THREAD_PRIORITY_TIME_CRITICAL = 15
 VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK = "VAD\\Process_Loopback"
 AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1
 PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE = 0
 #: Size of the Windows buffer, in units of 100 ns. One second, so that a busy NVDA doesn't lose sound.
+#: The capture of a process ignores it and uses 30 ms.
 BUFFER_DURATION = 10_000_000
 ACTIVATION_TIMEOUT = 5
 
@@ -123,6 +126,18 @@ _CreateEvent.restype = c_void_p
 _CloseHandle = _kernel32.CloseHandle
 _CloseHandle.argtypes = (c_void_p,)
 _CloseHandle.restype = ctypes.c_int
+
+_GetCurrentThread = _kernel32.GetCurrentThread
+_GetCurrentThread.argtypes = ()
+_GetCurrentThread.restype = c_void_p
+_SetThreadPriority = _kernel32.SetThreadPriority
+_SetThreadPriority.argtypes = (c_void_p, ctypes.c_int)
+_SetThreadPriority.restype = ctypes.c_int
+
+
+def raiseThreadPriority():
+	"""Makes Windows run the current thread as soon as it needs to."""
+	_SetThreadPriority(_GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL)
 
 
 @contextlib.contextmanager
@@ -345,6 +360,8 @@ class Capture:
 		self._capture = c_void_p()
 		self._event = None
 		self._frameSize = channels * 2
+		#: How many times Windows reported that sound was lost.
+		self.lostBlocks = 0
 		try:
 			waveFormat = WAVEFORMATEX(
 				wFormatTag=1,
@@ -405,11 +422,18 @@ class Capture:
 				return b"".join(blocks)
 			_captureGetBuffer(self._capture, byref(data), byref(frames), byref(flags), None, None)
 			size = frames.value * self._frameSize
+			if flags.value & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY:
+				self.lostBlocks += 1
 			if flags.value & AUDCLNT_BUFFERFLAGS_SILENT:
 				blocks.append(bytes(size))
 			elif size:
 				blocks.append(ctypes.string_at(data, size))
 			_captureReleaseBuffer(self._capture, frames.value)
+
+	def discard(self):
+		"""Ignores everything that has been captured until now."""
+		self.read()
+		self.lostBlocks = 0
 
 	def close(self):
 		if self._capture:

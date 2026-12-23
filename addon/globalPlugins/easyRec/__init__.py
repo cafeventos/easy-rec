@@ -132,7 +132,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		options = recorder.Options(
 			source=conf["source"],
 			microphone=conf["microphone"],
-			rate=int(conf["sampleRate"]),
 			channels=2 if conf["stereo"] else 1,
 			countdown=COUNTDOWN_SECONDS if conf["countdown"] else 0,
 			path=os.path.join(settings.getFolder(), fileName),
@@ -162,7 +161,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		done.wait(0.3)
 
 	def _onFinished(self, options: recorder.Options, duration: float, error: Exception | None):
+		lostBlocks = self._recorder.lostBlocks
 		self._recorder = None
+		log.info(f"Easy Rec: {duration:.2f} seconds recorded, {lostBlocks} losses of sound, {options}")
 		if self._terminating:
 			return
 		if error:
