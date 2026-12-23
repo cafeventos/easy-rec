@@ -25,8 +25,8 @@ MAX_FREQUENCY = 9000
 MIN_DELAY = -0.03
 MAX_DELAY = 0.2
 #: How much the delay found in an excerpt has to stand out from the others to be trusted by itself.
-#: Someone talking may reach 80 by chance. A leak in silence is above 100, even if weak.
-MIN_CONFIDENCE = 100
+#: Someone talking during the beep rarely goes beyond this. A leak in silence does, even if weak.
+MIN_CONFIDENCE = 60
 #: Difference tolerated between the delays of different excerpts, in frames.
 TOLERANCE = 12
 

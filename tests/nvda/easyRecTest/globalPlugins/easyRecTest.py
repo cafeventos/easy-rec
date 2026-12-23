@@ -63,6 +63,7 @@ class LeakyMicrophone:
 		self._computer = computer
 		self._channels = channels
 		self._origin = None
+		self._position = 0
 		self._leak = {}
 
 	@property
@@ -83,12 +84,15 @@ class LeakyMicrophone:
 			start = self._index(block.time + self.DELAY)
 			self._leak.update(enumerate(array("h", block.data), start))
 		for block in blocks:
-			start = self._index(block.time)
+			samples = array("h", block.data)
+			# The times are imprecise, but the sound of a microphone is continuous.
+			start = self._position
+			self._position += len(samples)
 			data = array(
 				"h",
 				[
 					max(-32768, min(32767, s + int(self._leak.pop(i, 0) * self.VOLUME)))
-					for i, s in enumerate(array("h", block.data), start)
+					for i, s in enumerate(samples, start)
 				],
 			)
 			result.append(block._replace(data=data.tobytes()))

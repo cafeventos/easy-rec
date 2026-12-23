@@ -148,7 +148,7 @@ class AlignmentTest(unittest.TestCase):
 
 	def test_firstDelaysDiffer(self):
 		self.assertEqual(alignment.chooseDelay([(1500, 400), (1561, 380)]), 1561)
-		self.assertIsNone(alignment.chooseDelay([(1500, 60), (400, 40)]))
+		self.assertIsNone(alignment.chooseDelay([(1500, 50), (400, 40)]))
 
 	def test_noLeak(self):
 		self.assertIsNone(self.findDelay(*self.beeps(1036, 0), 1, 44100))
