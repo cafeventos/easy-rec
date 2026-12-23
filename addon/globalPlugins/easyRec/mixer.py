@@ -10,8 +10,11 @@ from array import array
 
 #: Weight of each new block in the average of the deviation from the clock.
 SMOOTHING = 0.01
+#: Blocks whose average deviation corrects the place of the first one, which may be imprecise.
+#: They arrive in half a second, during the countdown.
+SETTLING_BLOCKS = 50
 #: Average deviation from which the drift of a device is compensated, in seconds.
-MAX_DRIFT = 0.0005
+MAX_DRIFT = 0.0001
 #: Deviation considered a real gap when Windows says that sound was lost, in seconds.
 MAX_REPORTED_JUMP = 0.003
 
@@ -53,6 +56,8 @@ class Track:
 		self._maxDrift = rate * MAX_DRIFT
 		self._averageDeviation = 0.0
 		self._started = False
+		#: Deviations of the first blocks, or None after they were used.
+		self._settling: list[int] | None = []
 		self._buffer = bytearray()
 		#: Total frames received or filled in since the start.
 		self.position = 0
@@ -65,12 +70,15 @@ class Track:
 		"""
 		deviation = start - self.position
 		if not self._started or abs(deviation) > (self._maxReportedJump if lost else self._maxJump):
-			self._averageDeviation = 0.0
-			if deviation > 0:
-				self.padTo(start)
-			else:
-				data = data[-deviation * self._frameSize :]
+			data = self._move(data, deviation)
 			self._started = bool(data)
+			self._settling = []
+		elif self._settling is not None:
+			self._settling.append(deviation)
+			if len(self._settling) == SETTLING_BLOCKS:
+				data = self._move(data, round(sum(self._settling) / SETTLING_BLOCKS))
+				self._settling = None
+				self._averageDeviation = 0.0
 		else:
 			# The clocks of the devices drift apart slowly. One frame at a time, the compensation is not heard.
 			self._averageDeviation += (deviation - self._averageDeviation) * SMOOTHING
@@ -82,6 +90,13 @@ class Track:
 				self._averageDeviation += 1
 		self._buffer += data
 		self.position += len(data) // self._frameSize
+
+	def _move(self, data: bytes, frames: int) -> bytes:
+		"""Makes a block start later, by adding silence before it, or earlier, by returning only its end."""
+		if frames > 0:
+			self.padTo(self.position + frames)
+			return data
+		return data[-frames * self._frameSize :]
 
 	def padTo(self, position: int):
 		"""Fills with silence up to the given position."""

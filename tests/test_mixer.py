@@ -79,7 +79,13 @@ class MixerTest(unittest.TestCase):
 			for i in range(6000):
 				start = round(i * 441 * (1 + drift))
 				track.write(bytes(4 * 441), start)
-			self.assertLess(abs(track.position - start - 441), 90)
+			self.assertLess(abs(track.position - start - 441), 50)
+
+	def test_firstBlockOutOfPlace(self):
+		track = mixer.Track(44100, 1, 0.06)
+		for i in range(100):
+			track.write(bytes(2 * 441), i * 441 + (400 if i == 0 else 0))
+		self.assertLess(abs(track.position - 44100), 10)
 
 	def test_delayedTrack(self):
 		m = self.mixer(2)

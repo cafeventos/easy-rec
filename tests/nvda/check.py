@@ -28,11 +28,11 @@ def toneLevel(samples):
 
 
 def repetition(samples):
-	"""How strong a second voice is, from 0 to 1: the peak of the cepstrum between 3 and 200 ms."""
+	"""How strong a second voice is: the peak of the cepstrum between 3 and 200 ms, compared to the typical value."""
 	size = alignment.WINDOW
-	total = [0.0] * size
-	starts = range(RATE // 2, len(samples) - size, size // 2)
-	for start in starts:
+	spread = 16
+	total = [0.0] * (size // spread)
+	for start in range(RATE // 2, len(samples) - size, size // 2):
 		window = [
 			s * (0.5 - 0.5 * math.cos(math.tau * i / size)) for i, s in enumerate(samples[start : start + size])
 		]
@@ -44,10 +44,12 @@ def repetition(samples):
 		spectrum = [0j] * size
 		for i, v in enumerate(band):
 			spectrum[low + i] = complex(v - mean) * (1 - math.cos(math.tau * i / len(band))) / len(band)
-		total = [a + b for a, b in zip(total, alignment._fft(spectrum))]
-	levels = {abs(v) / len(starts): i for i, v in enumerate(total) if RATE * 0.003 < i < RATE * 0.2}
-	best = max(levels)
-	return best, levels[best] / RATE * 1000
+		levels = [abs(v) for v in alignment._fft(spectrum)]
+		# In groups, since the delay may vary a little from one window to the next.
+		total = [t + max(levels[i * spread : (i + 1) * spread]) for i, t in enumerate(total)]
+	total = total[int(RATE * 0.003) // spread + 1 : int(RATE * 0.2) // spread]
+	best = max(total)
+	return best / sorted(total)[len(total) // 2], total.index(best) * spread / RATE * 1000 + 3
 
 
 def main():
@@ -79,12 +81,12 @@ def main():
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
 		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
 		level, delay = repetition(samples)
-		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}, repetition {level:.2f} at {delay:.1f} ms")
+		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}, repetition {level:.1f} at {delay:.1f} ms")
 		if card == "vbcable" and "Mic" in r["source"]:
 			# This microphone hears everything that is played. The two voices have to sound like one.
 			if r["source"] == "nvdaAndMic":
 				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
-				check(level < 0.15, f"{name}: the voice is not repeated")
+				check(level < 4, f"{name}: the voice is not repeated")
 		else:
 			check(r["microphoneDelay"] is None, f"{name}: no delay")
 		if r["source"] == "nvda":

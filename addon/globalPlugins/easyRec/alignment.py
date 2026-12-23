@@ -27,7 +27,7 @@ MAX_DELAY = 0.2
 #: When there is a single excerpt, how much the delay found has to stand out from the others to be trusted.
 MIN_CONFIDENCE = 30
 #: Difference tolerated between the delays of different excerpts, in frames.
-TOLERANCE = 5
+TOLERANCE = 12
 
 
 def _fft(x: list[complex]) -> list[complex]:
@@ -63,7 +63,7 @@ def _findExcerpts(reference: array) -> list[int]:
 		start = max((index - 3) * BLOCK, 0)
 		if start + WINDOW <= len(reference) and all(abs(start - s) >= WINDOW for s in starts):
 			starts.append(start)
-	return starts
+	return sorted(starts)
 
 
 def _measure(reference: array, microphone: array, rate: int) -> tuple[int, float]:
@@ -109,7 +109,8 @@ def measureDelays(reference: bytes, microphone: bytes, channels: int, rate: int)
 def chooseDelay(measures: list[tuple[int, float]]) -> int | None:
 	"""Returns the delay according to L{measureDelays}, or None if the microphone doesn't hear the reference."""
 	# Someone talking during the beeps leads to random delays, which don't repeat.
-	for delay, _confidence in measures:
+	# The last ones are the closest to the recording.
+	for delay, _confidence in reversed(measures):
 		if sum(abs(delay - other) <= TOLERANCE for other, _c in measures) >= 2:
 			return delay
 	if len(measures) == 1 and measures[0][1] >= MIN_CONFIDENCE:
