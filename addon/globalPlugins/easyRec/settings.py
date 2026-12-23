@@ -124,7 +124,9 @@ class EasyRecPanel(SettingsPanel):
 		result = [("", _("Windows default"))]
 		try:
 			with wasapi.comThread():
-				result += wasapi.listMicrophones()
+				for index, (deviceId, name) in enumerate(wasapi.listMicrophones(), 1):
+					# Translators: a microphone whose name is unknown. {n} is its place among the microphones.
+					result.append((deviceId, name or _("Unnamed microphone {n}").format(n=index)))
 		except OSError:
 			log.exception("Easy Rec: could not list the microphones")
 		if savedId not in (m for m, _name in result):

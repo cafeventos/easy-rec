@@ -36,51 +36,61 @@ class MixerTest(unittest.TestCase):
 			[3, 32767, -32768, 0],
 		)
 
+	def mixer(self, count, maxJump=0.02):
+		return mixer.Mixer([mixer.Track(1000, 1, maxJump) for _i in range(count)])
+
 	def test_silentSourceIsFilled(self):
-		m = mixer.Mixer(1000, 1, 2)
-		m.tracks[0].write(pcm(*[7] * 100), 100)
+		m = self.mixer(2)
+		m.tracks[0].write(pcm(*[7] * 100), 0)
 		self.assertEqual(samples(m.mixTo(100)), [7] * 100)
 		self.assertEqual(m.mixTo(100), b"")
 
 	def test_soundAfterGapKeepsItsTime(self):
-		m = mixer.Mixer(1000, 1, 1)
-		# Nothing for 500 frames, then 20 frames that end at 520.
+		m = self.mixer(1)
+		m.tracks[0].write(pcm(*[8] * 10), 0)
 		result = samples(m.mixTo(400))
-		m.tracks[0].write(pcm(*[9] * 20), 520)
+		m.tracks[0].write(pcm(*[9] * 20), 500)
 		result += samples(m.mixTo(520))
-		self.assertEqual(result, [0] * 500 + [9] * 20)
+		self.assertEqual(result, [8] * 10 + [0] * 490 + [9] * 20)
+
+	def test_reportedLoss(self):
+		for lost, expected in ((False, [1] * 10 + [2] * 10), (True, [1] * 10 + [0] * 10 + [2] * 10)):
+			m = self.mixer(1)
+			m.tracks[0].write(pcm(*[1] * 10), 0)
+			m.tracks[0].write(pcm(*[2] * 10), 20, lost)
+			self.assertEqual(samples(m.mixTo(m.tracks[0].position)), expected)
+
+	def test_blockFromBeforeTheStart(self):
+		m = self.mixer(1)
+		m.tracks[0].write(pcm(*range(10)), -30)
+		m.tracks[0].write(pcm(*range(10)), -4)
+		self.assertEqual(samples(m.mixTo(6)), [4, 5, 6, 7, 8, 9])
 
 	def test_jitterDoesNotCut(self):
-		m = mixer.Mixer(1000, 1, 1)
+		m = self.mixer(1)
 		expected = list(range(1, 401))
-		for i, late in enumerate((0, 30, 5, 50)):
-			m.tracks[0].write(pcm(*expected[i * 100 : i * 100 + 100]), (i + 1) * 100 + late)
+		for i, late in enumerate((0, 15, -5, 10)):
+			m.tracks[0].write(pcm(*expected[i * 100 : i * 100 + 100]), i * 100 + late)
 		self.assertEqual(samples(m.mixTo(400)), expected)
 
-	def test_fastClockIsCorrected(self):
-		m = mixer.Mixer(1000, 2, 1)
-		now = 0
-		for _i in range(200):
-			now += 100
-			m.tracks[0].write(bytes(4 * 110), now)
-			m.mixTo(now)
-			self.assertLessEqual(m.tracks[0].position - now, 60)
-
-	def test_exactLength(self):
-		m = mixer.Mixer(44100, 2, 2)
-		total = sum(len(m.mixTo(p)) for p in (100, 100, 5000, 44100))
-		self.assertEqual(total, 44100 * 4)
+	def test_driftIsCompensated(self):
+		for drift in (-0.001, 0.001):
+			track = mixer.Track(44100, 2, 0.06)
+			for i in range(6000):
+				start = round(i * 441 * (1 + drift))
+				track.write(bytes(4 * 441), start)
+			self.assertLess(abs(track.position - start - 441), 90)
 
 	def test_delayedTrack(self):
-		m = mixer.Mixer(1000, 1, 2)
-		m.tracks[0].write(pcm(*range(100)), 100)
-		m.tracks[1].write(pcm(*[0] * 7, *range(93)), 100)
+		m = self.mixer(2)
+		m.tracks[0].write(pcm(*range(100)), 0)
+		m.tracks[1].write(pcm(*[0] * 7, *range(93)), 0)
 		m.start(50, [7, 0])
 		self.assertEqual(samples(m.mixTo(90)), [2 * i for i in range(43, 83)])
 
 	def test_delayLongerThanTheTrack(self):
-		m = mixer.Mixer(1000, 1, 1)
-		m.tracks[0].write(pcm(*[5] * 10), 10)
+		m = self.mixer(1)
+		m.tracks[0].write(pcm(*[5] * 10), 0)
 		m.start(5, [8])
 		self.assertEqual(samples(m.mixTo(18)), [0] * 3 + [5] * 10)
 

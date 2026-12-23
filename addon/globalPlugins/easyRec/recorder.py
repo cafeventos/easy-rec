@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import alignment, wasapi
-from .mixer import Mixer
+from .mixer import Mixer, Track
 
 SOURCE_NVDA = "nvda"
 SOURCE_NVDA_MIC = "nvdaAndMic"
@@ -27,6 +27,10 @@ SAMPLE_RATE = 44100
 READ_INTERVAL = 0.005
 #: Interval between deliveries of mixed sound to be written, in seconds.
 MIX_INTERVAL = 0.05
+#: Largest imprecision expected in the times of the blocks, in seconds.
+#: The times of what the computer plays are precise. Those of a microphone depend on its driver.
+COMPUTER_MAX_JUMP = 0.005
+MICROPHONE_MAX_JUMP = 0.06
 #: How long to wait for late sound before mixing it, in seconds.
 MIX_DELAY = 0.1
 #: Pause between the single beep and the recording when there is no countdown, so that the beep is not recorded.
@@ -93,7 +97,7 @@ class Recorder(threading.Thread):
 	def stop(self):
 		"""Ends the recording, or cancels it if it is still in the countdown."""
 		if not self._stopRequested.is_set():
-			self._stopTime = time.perf_counter()
+			self._stopTime = wasapi.clock()
 			self._stopRequested.set()
 
 	def run(self):
@@ -128,11 +132,16 @@ class Recorder(threading.Thread):
 			# since a Bluetooth headset may take a while to turn its microphone on.
 			self._openCaptures(captures)
 			self._captures = captures
-			self._mixer = Mixer(SAMPLE_RATE, self._options.channels, len(captures))
+			self._mixer = Mixer(
+				[
+					Track(SAMPLE_RATE, self._options.channels, maxJump)
+					for _capture, maxJump in zip(captures, (COMPUTER_MAX_JUMP, MICROPHONE_MAX_JUMP))
+				],
+			)
 			wasapi.raiseThreadPriority()
 			for capture in captures:
 				capture.discard()
-			self._clockStart = time.perf_counter()
+			self._clockStart = wasapi.clock()
 			if not self._countDown():
 				return
 			output = _WavWriter(self._options.path, self._options.channels)
@@ -150,22 +159,22 @@ class Recorder(threading.Thread):
 
 	def _toFrames(self, moment: float) -> int:
 		"""Converts a time of the computer clock to a position in the tracks."""
-		return int((moment - self._clockStart) * SAMPLE_RATE)
+		return round((moment - self._clockStart) * SAMPLE_RATE)
 
 	def _readCaptures(self):
 		time.sleep(READ_INTERVAL)
 		for capture, track in zip(self._captures, self._mixer.tracks, strict=True):
-			data = capture.read()
-			track.write(data, self._toFrames(time.perf_counter()))
+			for block in capture.read():
+				track.write(block.data, self._toFrames(block.time), block.lost)
 
 	def _countDown(self) -> bool:
 		"""Beeps, finds the delay of the microphone and prepares the mixer. Returns False if it was cancelled."""
-		begin = time.perf_counter()
+		begin = wasapi.clock()
 		beeps = [begin + i for i in range(self._options.countdown)] or [begin]
 		end = beeps[-1] + (1 if self._options.countdown else BEEP_MARGIN)
 		analysis = None
 		noticeGiven = False
-		while (now := time.perf_counter()) < end or (
+		while (now := wasapi.clock()) < end or (
 			analysis and analysis.is_alive() and now < end + ANALYSIS_TIMEOUT
 		):
 			if self._stopRequested.is_set():
@@ -190,7 +199,7 @@ class Recorder(threading.Thread):
 		if self.microphoneDelay:
 			# The sound of the computer waits for the microphone, or the other way round.
 			delays = [max(self.microphoneDelay, 0), max(-self.microphoneDelay, 0)]
-		self._mixer.start(self._toFrames(time.perf_counter()), delays)
+		self._mixer.start(self._toFrames(wasapi.clock()), delays)
 		return True
 
 	def _findDelay(self, computer: bytes, microphone: bytes):
@@ -214,7 +223,7 @@ class Recorder(threading.Thread):
 		try:
 			while mixer.position < last and not output.error:
 				self._readCaptures()
-				now = time.perf_counter()
+				now = wasapi.clock()
 				if self._stopRequested.is_set():
 					# What was playing when the key was pressed still has to arrive.
 					if now >= self._stopTime + MIX_DELAY:
@@ -225,7 +234,7 @@ class Recorder(threading.Thread):
 					mixTo(now - MIX_DELAY)
 		except OSError:
 			# A device was probably disconnected. What had already arrived is kept.
-			mixTo(time.perf_counter())
+			mixTo(wasapi.clock())
 			raise
 
 
