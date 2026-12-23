@@ -14,4 +14,4 @@ jobs:
             New-Item -Path $k -Force | Out-Null
             Set-ItemProperty -Path $k -Name Value -Value Allow
           }
-          python diag.py
+          python -u -X faulthandler diag.py 2>&1 | Out-String -Stream
