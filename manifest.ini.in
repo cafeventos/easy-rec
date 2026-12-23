@@ -1,0 +1,8 @@
+name = easyRec
+summary = "Easy Rec"
+description = """Records tutorials in WAV files, with the voice of NVDA, the microphone and the sounds of the computer."""
+author = "Anderson Farias"
+version = {version}
+minimumNVDAVersion = 2024.1.0
+lastTestedNVDAVersion = 2026.3.0
+docFileName = readme.html

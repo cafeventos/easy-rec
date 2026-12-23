@@ -1,0 +1,64 @@
+"""Checks the recordings made by easyRecTest: python check.py folder"""
+
+import json
+import math
+import pathlib
+import sys
+import wave
+from array import array
+
+
+def toneShare(samples, rate):
+	"""Level of the 1 kHz tone (Goertzel), averaged over windows of 0.1 s that have no speech."""
+	size = rate // 10
+	levels = []
+	for start in range(0, len(samples) - size, size):
+		coefficient = 2 * math.cos(math.tau * 1000 / rate)
+		a = b = 0.0
+		for s in samples[start : start + size]:
+			a, b = s + coefficient * a - b, a
+		levels.append(math.sqrt(max(a * a + b * b - coefficient * a * b, 0)) * 2 / size)
+	levels.sort()
+	return levels[len(levels) // 4]
+
+
+def main():
+	sys.stdout.reconfigure(encoding="utf-8")
+	folder = pathlib.Path(sys.argv[1])
+	results = json.loads((folder / "results.json").read_text("utf-8"))
+	failures = []
+
+	def check(condition, message):
+		print("ok  " if condition else "FAIL", message)
+		if not condition:
+			failures.append(message)
+
+	print(json.dumps({k: v for k, v in results.items() if k != "recordings"}, ensure_ascii=False, indent=1))
+	check("error" not in results, "test ran to the end")
+	for r in results["recordings"]:
+		name = f"{r['source']} {r['rate']} Hz {r['channels']} ch"
+		check(len(r["files"]) == 1, f"{name}: one file {r['files']}")
+		if len(r["files"]) != 1:
+			continue
+		with wave.open(str(folder / r["files"][0])) as f:
+			check((f.getframerate(), f.getnchannels(), f.getsampwidth()) == (r["rate"], r["channels"], 2), f"{name}: format")
+			duration = f.getnframes() / f.getframerate()
+			samples = array("h", f.readframes(f.getnframes()))[:: r["channels"]]
+		check(abs(duration - r["speechToStop"] - 0.6) < 0.35, f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
+		peak = max(map(abs, samples))
+		tone = toneShare(samples, r["rate"])
+		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: r['rate'] // 20]))}")
+		check(peak > 3500, f"{name}: has speech")
+		if r["source"] == "nvda":
+			check(tone < 30, f"{name}: does not have the sound of other programs")
+			quiet = [abs(s) for s in samples[: r["rate"] // 4]]
+			check(max(quiet) < 200, f"{name}: starts silent, without beeps")
+		else:
+			check(tone > 300, f"{name}: has the tone")
+	check(results.get("cancelledFiles") == [], "cancelling creates no file")
+	check(results.get("recorderAfterError") is False, "recorder is free after an error")
+	check((folder / "settings.png").exists(), "settings dialog opened")
+	sys.exit(bool(failures))
+
+
+main()

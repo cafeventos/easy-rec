@@ -1,0 +1,182 @@
+"""Uses Easy Rec inside a running NVDA, as a person would, and writes what happened to a folder.
+
+Runs only in the automated tests. The results are checked by check.py.
+"""
+
+import json
+import os
+import threading
+import time
+import traceback
+
+import config
+import core
+import globalPluginHandler
+import gui
+import inputCore
+import speech
+import wx
+from keyboardHandler import KeyboardInputGesture
+from logHandler import log
+
+OUTPUT = os.environ["EASYREC_TEST_OUTPUT"]
+SENTENCE = "Este é um teste de gravação do NVDA, falando uma frase longa para o tutorial."
+
+
+def onMain(function):
+	"""Runs a function in the main thread of NVDA and returns its result."""
+	done = threading.Event()
+	result = []
+
+	def run():
+		try:
+			result.append(function())
+		except Exception:
+			log.exception("easyRecTest")
+			result.append(None)
+		done.set()
+
+	wx.CallAfter(run)
+	done.wait(30)
+	return result[0]
+
+
+def screenshot(window, path):
+	rect = window.GetScreenRect()
+	bitmap = wx.Bitmap(rect.width, rect.height)
+	target = wx.MemoryDC(bitmap)
+	target.Blit(0, 0, rect.width, rect.height, wx.ScreenDC(), rect.x, rect.y)
+	target.SelectObject(wx.NullBitmap)
+	bitmap.SaveFile(path, wx.BITMAP_TYPE_PNG)
+
+
+class GlobalPlugin(globalPluginHandler.GlobalPlugin):
+	def __init__(self):
+		super().__init__()
+		self.results = {"recordings": [], "spoken": []}
+		try:
+			from speech.extensions import pre_speech
+		except ImportError:
+			# Before NVDA 2024.2.
+			pass
+		else:
+			pre_speech.register(self.onSpeech)
+			self._preSpeech = pre_speech
+		core.postNvdaStartup.register(self.onStartup)
+
+	def onSpeech(self, speechSequence):
+		self.results["spoken"].append(" ".join(i for i in speechSequence if isinstance(i, str)))
+
+	def onStartup(self):
+		threading.Thread(target=self.run, daemon=True).start()
+
+	def run(self):
+		try:
+			self.test()
+		except Exception:
+			self.results["error"] = traceback.format_exc()
+		with open(os.path.join(OUTPUT, "results.json"), "w", encoding="utf-8") as f:
+			json.dump(self.results, f, ensure_ascii=False, indent=1)
+		wx.CallAfter(core.triggerNVDAExit)
+
+	def press(self):
+		onMain(lambda: inputCore.manager.executeGesture(KeyboardInputGesture.fromName("NVDA+shift+g")))
+
+	def test(self):
+		import sys
+
+		easyRec = next(
+			p for p in globalPluginHandler.runningPlugins if type(p).__module__ == "globalPlugins.easyRec"
+		)
+		settings = sys.modules["globalPlugins.easyRec.settings"]
+		wasapi = sys.modules["globalPlugins.easyRec.wasapi"]
+		with wasapi.comThread():
+			self.results["microphones"] = wasapi.listMicrophones()
+		conf = config.conf["easyRec"]
+		conf["folder"] = OUTPUT
+		time.sleep(3)
+		cases = [
+			("nvda", "44100", True, True),
+			("nvda", "44100", False, True),
+			("nvda", "16000", True, False),
+			("nvda", "16000", False, True),
+			("nvdaAndMic", "44100", True, True),
+			("nvdaAndMic", "16000", False, True),
+			("computer", "44100", True, True),
+			("computerAndMic", "16000", False, False),
+		]
+		for source, rate, stereo, countdown in cases:
+			conf["source"], conf["sampleRate"], conf["stereo"], conf["countdown"] = source, rate, stereo, countdown
+			before = set(os.listdir(OUTPUT))
+			self.press()
+			time.sleep(3.6 if countdown else 1)
+			sentAt = time.perf_counter()
+			onMain(lambda: speech.speakMessage(SENTENCE))
+			time.sleep(4)
+			self.press()
+			stoppedAt = time.perf_counter()
+			for _i in range(100):
+				if not easyRec._recorder:
+					break
+				time.sleep(0.05)
+			time.sleep(2)
+			self.results["recordings"].append(
+				{
+					"source": source,
+					"rate": int(rate),
+					"channels": 2 if stereo else 1,
+					"files": sorted(set(os.listdir(OUTPUT)) - before),
+					"speechToStop": stoppedAt - sentAt,
+				},
+			)
+		# Pressing the shortcut during the countdown cancels the recording.
+		conf["countdown"] = True
+		before = set(os.listdir(OUTPUT))
+		self.press()
+		time.sleep(1.5)
+		self.press()
+		time.sleep(2)
+		self.results["cancelledFiles"] = sorted(set(os.listdir(OUTPUT)) - before)
+		# A microphone that does not exist: the error must be shown, and nothing recorded.
+		conf["source"] = "nvdaAndMic"
+		conf["microphone"] = "{0.0.1.00000000}.{00000000-0000-0000-0000-000000000000}"
+		conf["microphoneName"] = "Headset antigo"
+		self.press()
+		time.sleep(3)
+		wx.CallAfter(self.saveErrorAndClose)
+		time.sleep(2)
+		self.results["recorderAfterError"] = easyRec._recorder is not None
+		wx.CallAfter(easyRec._onSettingsMenu, None)
+		time.sleep(4)
+		onMain(self.saveSettingsDialog)
+		time.sleep(2)
+		conf["microphone"] = conf["microphoneName"] = conf["folder"] = ""
+		conf["source"] = "nvda"
+		self.results["defaultFolder"] = settings.getFolder()
+
+	def saveErrorAndClose(self):
+		import winUser
+
+		window = winUser.getForegroundWindow()
+		self.results["errorTitle"] = winUser.getWindowText(window)
+		winUser.user32.PostMessageW(window, 0x10, 0, 0)
+
+	def saveSettingsDialog(self):
+		dialog = next(
+			w for w in wx.GetTopLevelWindows() if isinstance(w, gui.settingsDialogs.NVDASettingsDialog)
+		)
+		dialog.Raise()
+		dialog.Update()
+		screenshot(dialog, os.path.join(OUTPUT, "settings.png"))
+		panel = dialog.currentCategory
+		self.results["panel"] = [
+			{
+				"type": type(w).__name__,
+				"label": w.GetLabel(),
+				"enabled": w.IsEnabled(),
+				"value": w.GetStringSelection() if isinstance(w, wx.Choice) else getattr(w, "Value", None),
+				"options": w.GetStrings() if isinstance(w, wx.Choice) else None,
+			}
+			for w in panel.GetChildren()
+		]
+		wx.CallAfter(dialog.onOk, wx.CommandEvent())

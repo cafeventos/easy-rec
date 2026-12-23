@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Easy Rec, manual do usuário</title>
+</head>
+<body>
+<h1>Easy Rec, manual do usuário</h1>
+<p>O Easy Rec grava tutoriais em arquivos WAV, com a voz do NVDA, o microfone e, se você quiser, os outros sons do computador.</p>
+
+<h2>Como gravar</h2>
+<ol>
+<li>Pressione NVDA+Shift+G. Você ouvirá três bipes, um por segundo.</li>
+<li>Um segundo depois do terceiro bipe, a gravação começa. O início da gravação é silencioso: nenhum aviso é falado, para não aparecer no seu arquivo.</li>
+<li>Para encerrar, pressione NVDA+Shift+G novamente. O NVDA informa que a gravação foi salva, a duração e o nome do arquivo. Esse aviso não entra na gravação.</li>
+</ol>
+<p>Se pressionar o atalho durante os bipes, a gravação é cancelada e nenhum arquivo é criado.</p>
+<p>As gravações ficam na pasta Easy Rec, dentro de Documentos. O nome tem a data e a hora, por exemplo: Gravação 2026-12-23 21-30-05.wav.</p>
+
+<h2>Menu</h2>
+<p>No menu do NVDA (NVDA+N), em Ferramentas, Easy Rec, há três itens: iniciar ou encerrar gravação, abrir pasta das gravações e configurações.</p>
+
+<h2>Configurações</h2>
+<p>Ficam no menu do NVDA, Preferências, Configurações, categoria Easy Rec.</p>
+<ul>
+<li><strong>O que gravar:</strong>
+<ul>
+<li>Somente o NVDA: grava a voz e os sons do NVDA. Outros programas não entram na gravação.</li>
+<li>NVDA e microfone: o mesmo, junto com a sua voz.</li>
+<li>Todos os sons do computador: grava tudo o que toca no dispositivo de saída padrão do Windows.</li>
+<li>Todos os sons do computador e microfone: o mesmo, junto com a sua voz.</li>
+</ul></li>
+<li><strong>Microfone:</strong> o microfone padrão do Windows ou um específico, como o do headset. Fica disponível somente nas opções que usam microfone.</li>
+<li><strong>Qualidade do som:</strong> 44,1 kHz ou 16 kHz, sempre em 16 bits.</li>
+<li><strong>Canais:</strong> mono ou estéreo.</li>
+<li><strong>Esperar 3 segundos antes de gravar:</strong> desmarcada, há somente um bipe, e a gravação começa logo depois.</li>
+<li><strong>Salvar as gravações nesta pasta:</strong> se deixar em branco, volta a ser usada a pasta Easy Rec, dentro de Documentos.</li>
+</ul>
+<p>Tamanho aproximado de um minuto de gravação: 10 MB em 44,1 kHz estéreo, 5 MB em 44,1 kHz mono, 4 MB em 16 kHz estéreo e 2 MB em 16 kHz mono.</p>
+
+<h2>Dicas</h2>
+<ul>
+<li>Ao gravar com microfone, use fones de ouvido. Com caixas de som, o microfone também capta a voz do NVDA, e ela aparece duas vezes na gravação, como um eco.</li>
+<li>Para trocar o atalho, abra o menu do NVDA, Preferências, Definir comandos, e procure a categoria Easy Rec. Ali também é possível criar atalhos para abrir as configurações e a pasta das gravações.</li>
+<li>Se um headset Bluetooth for usado como microfone, o Windows pode reduzir a qualidade do som do próprio fone enquanto a gravação durar.</li>
+</ul>
+
+<h2>Requisitos</h2>
+<p>NVDA 2024.1 ou mais recente. As opções que gravam somente o NVDA precisam do Windows 11 ou de uma versão recente do Windows 10. Se o seu Windows não permitir, o Easy Rec avisa, e as opções que gravam todos os sons do computador continuam disponíveis.</p>
+</body>
+</html>

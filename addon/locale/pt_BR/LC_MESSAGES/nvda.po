@@ -1,0 +1,123 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: easyRec\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "{n} second"
+msgid_plural "{n} seconds"
+msgstr[0] "{n} segundo"
+msgstr[1] "{n} segundos"
+
+msgid "{n} minute"
+msgid_plural "{n} minutes"
+msgstr[0] "{n} minuto"
+msgstr[1] "{n} minutos"
+
+msgid "{minutes} and {seconds}"
+msgstr "{minutes} e {seconds}"
+
+msgid "&Start or stop recording"
+msgstr "&Iniciar ou encerrar gravação"
+
+msgid "&Open recordings folder"
+msgstr "&Abrir pasta das gravações"
+
+msgid "S&ettings..."
+msgstr "&Configurações..."
+
+msgid "Starts or stops a recording"
+msgstr "Inicia ou encerra uma gravação"
+
+msgid "Opens the Easy Rec settings"
+msgstr "Abre as configurações do Easy Rec"
+
+msgid "Opens the recordings folder"
+msgstr "Abre a pasta das gravações"
+
+msgid "Could not open the folder {folder}"
+msgstr "Não foi possível abrir a pasta {folder}"
+
+msgid "Recording"
+msgstr "Gravação"
+
+msgid "Recording saved, {duration}. {fileName}"
+msgstr "Gravação salva, {duration}. {fileName}"
+
+msgid "Recording cancelled"
+msgstr "Gravação cancelada"
+
+msgid "This version of Windows could not record only the sound of NVDA. In the Easy Rec settings, choose one of the options that record all the sounds of the computer."
+msgstr "Esta versão do Windows não conseguiu gravar somente o som do NVDA. Nas configurações do Easy Rec, escolha uma das opções que gravam todos os sons do computador."
+
+msgid "Could not open the microphone. Check that it is connected, that it is the one chosen in the Easy Rec settings, and that Windows allows desktop apps to use the microphone, in Settings, Privacy and security, Microphone."
+msgstr "Não foi possível abrir o microfone. Verifique se ele está conectado, se é o escolhido nas configurações do Easy Rec e se o Windows permite que aplicativos da área de trabalho usem o microfone, em Configurações, Privacidade e segurança, Microfone."
+
+msgid "The recording was interrupted. An audio device may have been disconnected, or the disk may be full. What was recorded until then, {duration}, was saved in {path}"
+msgstr "A gravação foi interrompida. Um dispositivo de áudio pode ter sido desconectado ou o disco pode estar cheio. O que foi gravado até então, {duration}, foi salvo em {path}"
+
+msgid "Could not start the recording. Check the audio devices and whether it is possible to save in {path}"
+msgstr "Não foi possível iniciar a gravação. Verifique os dispositivos de áudio e se é possível salvar em {path}"
+
+msgid "Easy Rec error"
+msgstr "Erro do Easy Rec"
+
+msgid "Only NVDA"
+msgstr "Somente o NVDA"
+
+msgid "NVDA and microphone"
+msgstr "NVDA e microfone"
+
+msgid "All the sounds of the computer"
+msgstr "Todos os sons do computador"
+
+msgid "All the sounds of the computer and microphone"
+msgstr "Todos os sons do computador e microfone"
+
+msgid "&What to record:"
+msgstr "&O que gravar:"
+
+msgid "&Microphone:"
+msgstr "&Microfone:"
+
+msgid "44.1 kHz, 16 bits (best quality)"
+msgstr "44,1 kHz, 16 bits (melhor qualidade)"
+
+msgid "16 kHz, 16 bits (smaller file)"
+msgstr "16 kHz, 16 bits (arquivo menor)"
+
+msgid "Sound &quality:"
+msgstr "&Qualidade do som:"
+
+msgid "&Channels:"
+msgstr "C&anais:"
+
+msgid "Mono"
+msgstr "Mono"
+
+msgid "Stereo"
+msgstr "Estéreo"
+
+msgid "Wait &3 seconds before recording, with one beep per second"
+msgstr "Esperar &3 segundos antes de gravar, com um bipe por segundo"
+
+msgid "Save recordings in this &folder:"
+msgstr "Salvar as gravações nesta &pasta:"
+
+msgid "&Browse..."
+msgstr "P&rocurar..."
+
+msgid "Windows default"
+msgstr "Padrão do Windows"
+
+msgid "{name} (disconnected)"
+msgstr "{name} (desconectado)"
+
+msgid "Choose the recordings folder"
+msgstr "Escolha a pasta das gravações"
+
+msgid "Type the full path of the recordings folder, such as C:\\Recordings"
+msgstr "Digite o caminho completo da pasta das gravações, como C:\\Gravações"
