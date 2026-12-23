@@ -162,7 +162,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _onFinished(self, options: recorder.Options, duration: float, error: Exception | None):
 		log.info(
 			f"Easy Rec: {duration:.2f} seconds recorded, {self._recorder.lostBlocks} losses of sound, "
-			f"microphone delay {self._recorder.microphoneDelay} frames, {options}",
+			f"microphone delay {self._recorder.microphoneDelay} frames, "
+			f"measures {[(d, round(c, 1)) for d, c in self._recorder.delayMeasures]}, {options}",
 		)
 		self._recorder = None
 		if self._terminating:

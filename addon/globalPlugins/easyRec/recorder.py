@@ -93,6 +93,8 @@ class Recorder(threading.Thread):
 		self.lostBlocks = 0
 		#: How many frames later the microphone hears what the computer plays. None if it doesn't hear it.
 		self.microphoneDelay: int | None = None
+		#: What the delay was based on, to investigate problems.
+		self.delayMeasures: list[tuple[int, float]] = []
 
 	def stop(self):
 		"""Ends the recording, or cancels it if it is still in the countdown."""
@@ -203,12 +205,13 @@ class Recorder(threading.Thread):
 		return True
 
 	def _findDelay(self, computer: bytes, microphone: bytes):
-		self.microphoneDelay = alignment.findDelay(
+		self.delayMeasures = alignment.measureDelays(
 			computer,
 			microphone,
 			self._options.channels,
 			SAMPLE_RATE,
 		)
+		self.microphoneDelay = alignment.chooseDelay(self.delayMeasures)
 
 	def _writeTo(self, output: "_WavWriter"):
 		mixer = self._mixer

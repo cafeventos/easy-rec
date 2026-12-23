@@ -79,7 +79,7 @@ def main():
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
 		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
 		level, delay = repetition(samples)
-		print(f"     microphone delay {r['microphoneDelay']}, repetition {level:.2f} at {delay:.1f} ms")
+		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}, repetition {level:.2f} at {delay:.1f} ms")
 		if card == "vbcable" and "Mic" in r["source"]:
 			# This microphone hears everything that is played. The two voices have to sound like one.
 			if r["source"] == "nvdaAndMic":

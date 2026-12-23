@@ -130,6 +130,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"busy": busy,
 					"lostBlocks": lastRecorder.lostBlocks,
 					"microphoneDelay": lastRecorder.microphoneDelay,
+					"delayMeasures": lastRecorder.delayMeasures,
 					"channels": 2 if stereo else 1,
 					"files": sorted(set(os.listdir(OUTPUT)) - before),
 					"speechToStop": stoppedAt - sentAt,

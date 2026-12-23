@@ -110,15 +110,18 @@ class AlignmentTest(unittest.TestCase):
 		]
 		return reference.tobytes(), pcm(*microphone)
 
+	def findDelay(self, *args):
+		return alignment.chooseDelay(alignment.measureDelays(*args))
+
 	def test_leak(self):
-		self.assertEqual(alignment.findDelay(*self.beeps(1036, 0.05), 1, 44100), 1036)
+		self.assertEqual(self.findDelay(*self.beeps(1036, 0.05), 1, 44100), 1036)
 
 	def test_noLeak(self):
-		self.assertIsNone(alignment.findDelay(*self.beeps(1036, 0), 1, 44100))
+		self.assertIsNone(self.findDelay(*self.beeps(1036, 0), 1, 44100))
 
 	def test_silence(self):
-		self.assertIsNone(alignment.findDelay(bytes(100000), bytes(100000), 1, 44100))
-		self.assertIsNone(alignment.findDelay(b"", b"", 2, 44100))
+		self.assertIsNone(self.findDelay(bytes(100000), bytes(100000), 1, 44100))
+		self.assertIsNone(self.findDelay(b"", b"", 2, 44100))
 
 
 if __name__ == "__main__":

@@ -91,22 +91,27 @@ def _measure(reference: array, microphone: array, rate: int) -> tuple[int, float
 	return best, response[best] / (sorted(response)[WINDOW // 2] or 1)
 
 
-def findDelay(reference: bytes, microphone: bytes, channels: int, rate: int) -> int | None:
-	"""Returns how many frames later the sound of the reference appears in the microphone.
+def measureDelays(reference: bytes, microphone: bytes, channels: int, rate: int) -> list[tuple[int, float]]:
+	"""Measures how many frames later the loudest sounds of the reference appear in the microphone.
 
-	Both are 16 bit PCM that start at the same moment. Returns None if the microphone doesn't hear the reference.
+	Both are 16 bit PCM that start at the same moment.
+	Returns the delay found in each excerpt and how much it stands out from the others.
 	"""
 	ref = array("h", reference)[::channels]
 	mic = array("h", microphone)[::channels]
 	size = min(len(ref), len(mic))
-	results = [
+	return [
 		_measure(ref[start : start + WINDOW], mic[start : start + WINDOW], rate)
 		for start in _findExcerpts(ref[:size])
 	]
+
+
+def chooseDelay(measures: list[tuple[int, float]]) -> int | None:
+	"""Returns the delay according to L{measureDelays}, or None if the microphone doesn't hear the reference."""
 	# Someone talking during the beeps leads to random delays, which don't repeat.
-	for delay, _confidence in results:
-		if sum(abs(delay - other) <= TOLERANCE for other, _c in results) >= 2:
+	for delay, _confidence in measures:
+		if sum(abs(delay - other) <= TOLERANCE for other, _c in measures) >= 2:
 			return delay
-	if len(results) == 1 and results[0][1] >= MIN_CONFIDENCE:
-		return results[0][0]
+	if len(measures) == 1 and measures[0][1] >= MIN_CONFIDENCE:
+		return measures[0][0]
 	return None
