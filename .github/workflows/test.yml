@@ -5,11 +5,30 @@ permissions:
 jobs:
   diag:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        card: [cable, scream]
     steps:
       - uses: actions/checkout@v4
-      - uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+      - if: matrix.card == 'cable'
+        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+      - if: matrix.card == 'scream'
+        shell: powershell
+        run: |
+          curl.exe -sSfL -o scream.zip https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip
+          Expand-Archive scream.zip scream
+          Get-ChildItem -Recurse scream | ForEach-Object FullName
+          $cat = (Get-ChildItem -Recurse scream -Filter *.cat | Where-Object FullName -match x64 | Select-Object -First 1).FullName
+          $inf = (Get-ChildItem -Recurse scream -Filter *.inf | Where-Object FullName -match x64 | Select-Object -First 1).FullName
+          $cert = (Get-AuthenticodeSignature $cat).SignerCertificate
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $store.Open("ReadWrite"); $store.Add($cert)
+          $dev = (Get-ChildItem -Recurse scream -Filter devcon*.exe | Where-Object FullName -match x64 | Select-Object -First 1).FullName
+          & $dev install $inf *Scream
+          Restart-Service AudioEndpointBuilder -Force; Start-Service AudioSrv
+          Get-PnpDevice -Class MEDIA | Format-List
       - shell: pwsh
         run: |
           $t = Start-Process python -PassThru -ArgumentList "tests\nvda\tone.py"
           Start-Sleep 6
-          python diag.py $t.Id $PID
+          python diag2.py $t.Id
