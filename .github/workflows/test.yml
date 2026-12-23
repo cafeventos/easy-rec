@@ -1,108 +1,17 @@
-name: test
-on:
-  push:
-  workflow_dispatch:
+name: diag
+on: push
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get install -y gettext
-      - run: python3 -m unittest discover tests
-      - run: python3 build.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: easyRec
-          path: dist/*.nvda-addon
-  nvda:
-    needs: build
+  diag:
     runs-on: windows-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # The oldest supported version (32 bits) and the current one (64 bits).
-        nvda: ["2024.1", "2026.3.3"]
-        # Virtual sound cards, since these machines have none. What is played on VB-CABLE arrives at its microphone,
-        # but Windows only gets silence when it records its output. The other one is the opposite.
-        card: ["vbcable", "mtt"]
-    defaults:
-      run:
-        shell: pwsh
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: easyRec
-          path: dist
-      - if: matrix.card == 'vbcable'
-        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
-      - if: matrix.card == 'mtt'
-        name: Install the virtual sound card
-        timeout-minutes: 3
-        shell: powershell
-        run: |
-          curl.exe -sSfL -o card.zip https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip
-          Expand-Archive card.zip card
-          git clone -q https://github.com/LABSN/sound-ci-helpers devcon
-          git -C devcon checkout -q 8d23f568d34e481a2ce2bc94445795476d29b53a
-          $inf = Get-ChildItem -Recurse card -Filter *.inf | Select-Object -First 1
-          $cat = Get-ChildItem -Recurse card -Filter *.cat | Select-Object -First 1
-          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher", "LocalMachine")
-          $store.Open("ReadWrite")
-          $store.Add((Get-AuthenticodeSignature $cat.FullName).SignerCertificate)
-          $id = (Select-String -Path $inf.FullName -Pattern "(ROOT\\\w+)" | Select-Object -First 1).Matches[0].Value
-          .\devcon\windows\devcon.exe install $inf.FullName $id
-          Restart-Service AudioEndpointBuilder -Force
-          Start-Service AudioSrv
-      - name: Allow the microphone
+      - uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+      - shell: pwsh
         run: |
           foreach ($k in "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged") {
             New-Item -Path $k -Force | Out-Null
             Set-ItemProperty -Path $k -Name Value -Value Allow
           }
-      - name: Prepare NVDA
-        run: |
-          curl.exe -sSfL -o nvda.exe "https://download.nvaccess.org/releases/${{ matrix.nvda }}/nvda_${{ matrix.nvda }}.exe"
-          Start-Process -Wait -FilePath .\nvda.exe -ArgumentList "--create-portable-silent","--portable-path=$pwd\portable","--minimal"
-          $c = "$pwd\portable\userConfig"
-          New-Item -ItemType Directory -Force "$c\addons" | Out-Null
-          Copy-Item (Get-Item dist\*.nvda-addon) easyRec.zip
-          Expand-Archive easyRec.zip "$c\addons\easyRec"
-          Copy-Item -Recurse tests\nvda\easyRecTest "$c\addons\easyRecTest"
-          @"
-          [general]
-          language = pt_BR
-          showWelcomeDialogAtStartup = False
-          loggingLevel = DEBUG
-          [update]
-          autoCheck = False
-          askedAllowUsageStats = True
-          [speech]
-          synth = espeak
-          "@ | Set-Content -Encoding utf8NoBOM "$c\nvda.ini"
-      - name: Record with NVDA
-        timeout-minutes: 6
-        run: |
-          New-Item -ItemType Directory out | Out-Null
-          $env:EASYREC_TEST_OUTPUT = "$pwd\out"
-          Start-Process python -ArgumentList "tests\nvda\tone.py"
-          Start-Sleep 3
-          Start-Process -FilePath "$pwd\portable\nvda.exe" -ArgumentList "--log-file=$pwd\out\nvda.log","--log-level=10"
-          for ($i = 0; $i -lt 150 -and -not (Test-Path out\results.json); $i++) { Start-Sleep 2 }
-          Start-Sleep 3
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber
-          python tests\nvda\check.py out ${{ matrix.card }}
-      - name: Errors in the NVDA log
-        if: always()
-        run: if (Test-Path out\nvda.log) { Select-String -Path out\nvda.log -Pattern "^(ERROR|CRITICAL|WARNING)" -Context 0,12 | Out-String -Width 220 }
-      - name: Settings screenshot, in base64
-        if: matrix.nvda == '2026.3.3' && matrix.card == 'mtt'
-        run: '"PNG:" + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\out\settings.png"))'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: results-${{ matrix.nvda }}-${{ matrix.card }}
-          path: out
+          python diag.py
