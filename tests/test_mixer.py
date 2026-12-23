@@ -82,6 +82,12 @@ class MixerTest(unittest.TestCase):
 				track.write(bytes(4 * 441), start)
 			self.assertLess(abs(track.position - start - 441), 60)
 
+	def test_unreportedLoss(self):
+		track = mixer.Track(44100, 1, 0.06)
+		for i in range(200):
+			track.write(bytes(2 * 441), i * 441 + (500 if i >= 100 else 0))
+		self.assertEqual(track.position, 200 * 441 + 500)
+
 	def test_impreciseTimesDoNotDistort(self):
 		track = mixer.Track(44100, 1, 0.06)
 		noise = random.Random(1)

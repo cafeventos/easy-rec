@@ -7,6 +7,7 @@ All sound is 16 bit PCM. "Frames" are samples per channel.
 """
 
 from array import array
+from collections import deque
 
 #: Weight of each new block in the average of the deviation from the clock. Corresponds to some 10 seconds,
 #: so that the imprecision of the times isn't taken for a drift, which would distort the voice.
@@ -16,6 +17,9 @@ SMOOTHING = 0.001
 SETTLING_BLOCKS = 50
 #: Average deviation from which the drift of a device is compensated, in seconds.
 MAX_DRIFT = 0.0002
+#: A deviation larger than this, in seconds, in this number of consecutive blocks, is a loss that Windows did not report.
+MIN_PERSISTENT_JUMP = 0.002
+PERSISTENT_BLOCKS = 10
 #: Deviation considered a real gap when Windows says that sound was lost, in seconds.
 MAX_REPORTED_JUMP = 0.003
 
@@ -54,6 +58,8 @@ class Track:
 		self._frameSize = channels * 2
 		self._maxJump = rate * maxJump
 		self._maxReportedJump = min(rate * MAX_REPORTED_JUMP, self._maxJump)
+		self._minPersistentJump = rate * MIN_PERSISTENT_JUMP
+		self._recent: deque[int] = deque(maxlen=PERSISTENT_BLOCKS)
 		self._maxDrift = rate * MAX_DRIFT
 		self._averageDeviation = 0.0
 		self._started = False
@@ -80,6 +86,10 @@ class Track:
 				data = self._move(data, round(sum(self._settling) / SETTLING_BLOCKS))
 				self._settling = None
 				self._averageDeviation = 0.0
+		elif self._isPersistent(deviation):
+			data = self._move(data, round(sum(self._recent) / PERSISTENT_BLOCKS))
+			self._recent.clear()
+			self._averageDeviation = 0.0
 		else:
 			# The clocks of the devices drift apart slowly. One frame at a time, the compensation is not heard.
 			self._averageDeviation += (deviation - self._averageDeviation) * SMOOTHING
@@ -91,6 +101,12 @@ class Track:
 				self._averageDeviation += 1
 		self._buffer += data
 		self.position += len(data) // self._frameSize
+
+	def _isPersistent(self, deviation: int) -> bool:
+		self._recent.append(deviation)
+		return len(self._recent) == PERSISTENT_BLOCKS and (
+			min(self._recent) > self._minPersistentJump or max(self._recent) < -self._minPersistentJump
+		)
 
 	def _move(self, data: bytes, frames: int) -> bytes:
 		"""Makes a block start later, by adding silence before it, or earlier, by returning only its end."""
