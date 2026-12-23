@@ -8,6 +8,7 @@ import os
 import threading
 import time
 import traceback
+from array import array
 
 import config
 import core
@@ -48,6 +49,57 @@ def screenshot(window, path):
 	target.Blit(0, 0, rect.width, rect.height, wx.ScreenDC(), rect.x, rect.y)
 	target.SelectObject(wx.NullBitmap)
 	bitmap.SaveFile(path, wx.BITMAP_TYPE_PNG)
+
+
+class LeakyMicrophone:
+	"""A real microphone to which the sound of the computer is added, later and weaker, as with some headsets."""
+
+	RATE = 44100
+	DELAY = 0.06
+	VOLUME = 0.08
+
+	def __init__(self, microphone, computer, channels):
+		self._microphone = microphone
+		self._computer = computer
+		self._channels = channels
+		self._origin = None
+		self._leak = {}
+
+	@property
+	def lostBlocks(self):
+		return self._microphone.lostBlocks
+
+	def _index(self, moment):
+		return round((moment - self._origin) * self.RATE) * self._channels
+
+	def read(self):
+		result = []
+		blocks = self._microphone.read()
+		if blocks and self._origin is None:
+			self._origin = blocks[0].time
+		if self._origin is None:
+			return blocks
+		for block in self._computer.read():
+			start = self._index(block.time + self.DELAY)
+			self._leak.update(enumerate(array("h", block.data), start))
+		for block in blocks:
+			start = self._index(block.time)
+			data = array(
+				"h",
+				[
+					max(-32768, min(32767, s + int(self._leak.pop(i, 0) * self.VOLUME)))
+					for i, s in enumerate(array("h", block.data), start)
+				],
+			)
+			result.append(block._replace(data=data.tobytes()))
+		return result
+
+	def discard(self):
+		self.read()
+
+	def close(self):
+		self._microphone.close()
+		self._computer.close()
 
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
@@ -116,8 +168,28 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			("nvdaAndMic", False, True, False, False),
 			("computer", True, True, False, True),
 			("computerAndMic", False, False, False, True),
+			# From here on there are no other sounds, and the microphone has a leak.
+			("computerAndMic", False, True, False, True),
+			("computerAndMic", True, True, False, True),
+			("computerAndMic", False, False, False, True),
+			("nvdaAndMic", False, True, False, True),
+			("nvdaAndMic", False, False, False, True),
 		]
-		for source, stereo, countdown, busy, aligned in cases:
+		fromMicrophone = wasapi.Capture.fromMicrophone
+
+		def fromLeakyMicrophone(deviceId, rate, channels):
+			return LeakyMicrophone(
+				fromMicrophone(deviceId, rate, channels),
+				wasapi.Capture.fromComputer(rate, channels),
+				channels,
+			)
+
+		for caseIndex, (source, stereo, countdown, busy, aligned) in enumerate(cases):
+			leaky = caseIndex >= 8
+			if caseIndex == 8:
+				open(os.path.join(OUTPUT, "stop.flag"), "w").close()
+				wasapi.Capture.fromMicrophone = fromLeakyMicrophone
+				time.sleep(3)
 			alignment.chooseDelay = chooseDelay if aligned else lambda measures: None
 			conf["source"], conf["stereo"], conf["countdown"] = source, stereo, countdown
 			before = set(os.listdir(OUTPUT))
@@ -150,6 +222,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"source": source,
 					"busy": busy,
 					"aligned": aligned,
+					"leaky": leaky,
 					"lostBlocks": lastRecorder.lostBlocks,
 					"microphoneDelay": lastRecorder.microphoneDelay,
 					"delayMeasures": lastRecorder.delayMeasures,
@@ -158,6 +231,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"speechToStop": stoppedAt - sentAt,
 				},
 			)
+		wasapi.Capture.fromMicrophone = fromMicrophone
 		# Pressing the shortcut during the countdown cancels the recording.
 		conf["countdown"] = True
 		before = set(os.listdir(OUTPUT))

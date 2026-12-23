@@ -57,7 +57,7 @@ def main():
 	print(json.dumps({k: v for k, v in results.items() if k != "recordings"}, ensure_ascii=False, indent=1))
 	check("error" not in results, "test ran to the end")
 	for index, r in enumerate(results["recordings"]):
-		name = f"{r['source']} {r['channels']} ch{' busy' if r['busy'] else ''}{'' if r['aligned'] else ' not aligned'}"
+		name = f"{r['source']} {r['channels']} ch{' busy' if r['busy'] else ''}{'' if r['aligned'] else ' not aligned'}{' leaky' if r['leaky'] else ''}"
 		check(len(r["files"]) == 1, f"{name}: one file {r['files']}")
 		if len(r["files"]) != 1:
 			continue
@@ -71,8 +71,11 @@ def main():
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
 		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
 		print(f"     microphone delay {r['microphoneDelay']} {r['delayMeasures']}")
-		if card == "vbcable" and r["source"] == "nvdaAndMic":
-			# This microphone hears everything that is played. The two voices have to sound like one.
+		if r["leaky"] and card == "vbcable":
+			# The output of this card can't be recorded, so the leak could not be made.
+			continue
+		if r["leaky"] or (card == "vbcable" and r["source"] == "nvdaAndMic"):
+			# The microphone hears everything that is played. The two voices have to sound like one.
 			parts = [
 				array("h", (folder / f"{index}-{part}.pcm").read_bytes())[:: r["channels"]]
 				for part in ("computer", "microphone")
@@ -88,7 +91,9 @@ def main():
 				check(min(map(abs, reliable), default=0) > 200, f"{name}: without the correction, they are apart")
 		elif card == "mtt" or "Mic" not in r["source"]:
 			check(r["microphoneDelay"] is None, f"{name}: no delay")
-		if r["source"] == "nvda":
+		if r["leaky"]:
+			check(peak > 3500, f"{name}: has speech")
+		elif r["source"] == "nvda":
 			check(peak > 3500, f"{name}: has speech")
 			check(tone < 30, f"{name}: does not have the sound of other programs")
 			check(max(map(abs, samples[: RATE // 4])) < 200, f"{name}: starts silent, without beeps")
