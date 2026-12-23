@@ -88,8 +88,9 @@ def main():
 			check(len(reliable) >= 4, f"{name}: measured the separation")
 			if r["aligned"]:
 				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
-				# The simulated leak follows the times of the blocks, which are less precise than a real leak.
-				limit = 2 if r["leaky"] else 1
+				# Echoes only start to be heard as a second voice after about 5 ms.
+				# The clocks of the virtual cards are imprecise, so usually it is less than 1 ms, but not always.
+				limit = 3
 				check(
 					max(map(abs, reliable), default=0) < limit * RATE / 1000,
 					f"{name}: the voices are less than {limit} ms apart",
