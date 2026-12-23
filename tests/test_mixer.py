@@ -146,7 +146,7 @@ class AlignmentTest(unittest.TestCase):
 			reference[start : start + len(beep)] = beep
 		rng = random.Random(1)
 		microphone = [
-			int((reference[i - delay] if i >= delay else 0) * volume + rng.gauss(0, 20))
+			int((reference[i - delay] if 0 <= i - delay < len(reference) else 0) * volume + rng.gauss(0, 20))
 			for i in range(len(reference))
 		]
 		return reference.tobytes(), pcm(*microphone)
@@ -156,6 +156,13 @@ class AlignmentTest(unittest.TestCase):
 
 	def test_leak(self):
 		self.assertEqual(self.findDelay(*self.beeps(1036, 0.05)), 1036)
+
+	def test_leakBeforeTheComputer(self):
+		"""As measured with a headset on Windows 10. Each beep is analysed separately."""
+		reference, microphone = self.beeps(-1676, 0.03)
+		for start in (2 * 2000, 2 * 46100, 2 * 90200):
+			end = start + 2 * 19845
+			self.assertEqual(self.findDelay(reference[start:end], microphone[start:end]), -1676)
 
 	def test_silentComputerAfterTheLastBeep(self):
 		reference, microphone = self.beeps(1561, 0.05)

@@ -4,7 +4,7 @@
 """Finds out how late the microphone hears what the computer plays.
 
 Many headsets, above all those with a 3.5 mm plug, leak the sound of the headphones into the microphone.
-As the microphone takes some milliseconds longer to reach the recording than the sound captured directly from Windows,
+As the microphone and the sound captured directly from Windows don't take the same time to reach the recording,
 the leak would be heard as a second voice. Once the delay is known, the two can be put together, and sound like one.
 
 Has no Windows or NVDA dependency. NumPy is not available in NVDA, so the calculations are in plain Python.
@@ -21,8 +21,12 @@ BLOCK = 1024
 #: Frequencies used, in Hz. Leaves out the hum of the mains, and what is barely present in leaks and beeps.
 MIN_FREQUENCY = 600
 MAX_FREQUENCY = 9000
-#: Delays considered, in seconds.
-MIN_DELAY = -0.03
+#: How many blocks before the loudest one an excerpt starts. Has to include the beginning of the sound
+#: and the leak, which may come before it.
+MARGIN = 8
+#: Delays considered, in seconds. A negative one means that the microphone delivers the sound first:
+#: on Windows 10, the sound captured from NVDA alone may come almost 40 ms after the leak.
+MIN_DELAY = -0.1
 MAX_DELAY = 0.2
 #: How much the delay found in an excerpt has to stand out from the others to be trusted by itself.
 #: Someone talking during the beep rarely goes beyond this. A leak in silence does, even if weak.
@@ -60,8 +64,7 @@ def _findExcerpts(reference: array) -> list[int]:
 	for energy, index in sorted(((e, i) for i, e in enumerate(energies)), reverse=True):
 		if energy <= loudest / 10 or len(starts) == MAX_WINDOWS:
 			break
-		# The sound may have started in the previous blocks.
-		start = max((index - 3) * BLOCK, 0)
+		start = max((index - MARGIN) * BLOCK, 0)
 		if start + WINDOW <= len(reference) and all(abs(start - s) >= WINDOW for s in starts):
 			starts.append(start)
 	return sorted(starts)
