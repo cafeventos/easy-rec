@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import zipfile
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 ROOT = pathlib.Path(__file__).parent
 
 

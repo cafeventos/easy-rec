@@ -74,7 +74,7 @@ jobs:
           Copy-Item -Recurse tests\nvda\easyRecTest "$c\addons\easyRecTest"
           @"
           [general]
-          language = pt_BR
+          language = ${{ matrix.card == 'mtt' && 'en' || 'pt_BR' }}
           showWelcomeDialogAtStartup = False
           loggingLevel = DEBUG
           [update]

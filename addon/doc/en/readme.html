@@ -6,19 +6,70 @@
 </head>
 <body>
 <h1>Easy Rec user guide</h1>
-<p>Easy Rec records tutorials in WAV files, with the voice of NVDA, the microphone and, optionally, the other sounds of the computer.</p>
+<p>Easy Rec records tutorials in WAV files, with the voice of NVDA, the microphone and, if you want, the other sounds of the computer.</p>
+
 <h2>Recording</h2>
 <ol>
 <li>Press NVDA+Shift+G. You will hear three beeps, one per second.</li>
-<li>The recording starts, silently, one second after the third beep.</li>
-<li>Press NVDA+Shift+G again to stop. NVDA reports the length and the name of the file.</li>
+<li>The recording starts one second after the third beep. It starts silently: nothing is announced, so that no message appears in your file.</li>
+<li>To stop, press NVDA+Shift+G again. NVDA reports that the recording was saved, its length and the name of the file. This message is not recorded.</li>
 </ol>
-<p>Pressing the shortcut during the beeps cancels the recording. Files are saved in the Easy Rec folder, inside Documents.</p>
+<p>If you press the shortcut during the beeps, the recording is cancelled and no file is created.</p>
+<p>Recordings are saved in the Easy Rec folder, inside Documents. The name has the date and the time, for example: Recording 2026-12-23 21-30-05.wav.</p>
+
+<h2>Menu</h2>
+<p>In the NVDA menu (NVDA+N), under Tools, Easy Rec, there are three items: start or stop recording, open recordings folder and settings.</p>
+
 <h2>Settings</h2>
-<p>In the NVDA menu, Preferences, Settings, Easy Rec category, choose what to record, the microphone, mono or stereo, the 3 second countdown, the noise reduction and the folder. Recordings are always 44.1 kHz, 16 bits.</p>
-<p>When recording with a microphone, prefer headphones. If their sound leaks into the microphone, Easy Rec uses the beeps to measure the delay of the leak and joins the two voices of NVDA into one. Prefer to stay silent during the beeps.</p>
-<p>The noise reduction removes the hum of the mains from the microphone and lowers its hiss while you are not speaking. It never changes the sound of NVDA or of the computer.</p>
+<p>They are in the NVDA menu, Preferences, Settings, Easy Rec category.</p>
+<ul>
+<li><strong>What to record:</strong>
+<ul>
+<li>Only NVDA: records the voice and the sounds of NVDA. Other programs are not recorded.</li>
+<li>NVDA and microphone: the same, together with your voice.</li>
+<li>All the sounds of the computer: records everything played on the default output device of Windows.</li>
+<li>All the sounds of the computer and microphone: the same, together with your voice.</li>
+</ul></li>
+<li><strong>Microphone:</strong> the default microphone of Windows or a specific one, such as that of a headset. Available only in the options that use a microphone.</li>
+<li><strong>Reduce the background noise of the microphone:</strong> removes the hum of the mains, common when a laptop is plugged in, and lowers the hiss while you are not speaking. It affects only the microphone, never the voice of NVDA or the other sounds of the computer. Checked by default. If the beginning or the end of some of your words is lost, speak closer to the microphone, increase its level in Windows or uncheck this option.</li>
+<li><strong>Channels:</strong> mono or stereo.</li>
+<li><strong>Wait 3 seconds before recording:</strong> when unchecked, there is only one beep, and the recording starts right after it.</li>
+<li><strong>Save recordings in this folder:</strong> if you leave it blank, the Easy Rec folder, inside Documents, is used again.</li>
+</ul>
+<p>Recordings are always 44.1 kHz, 16 bits. One minute takes about 10 MB in stereo and 5 MB in mono.</p>
+
+<h2>Tips</h2>
+<ul>
+<li>When recording with a microphone, prefer headphones. With speakers, the microphone also picks up the voice of NVDA.</li>
+<li>Some headsets, mainly those with a 3.5 mm plug, let the sound of the headphones leak into the microphone, and the voice of NVDA would be heard twice. Easy Rec uses the beeps at the beginning to measure this leak and join the two voices into one. For this reason, stay silent during the beeps, and don't set their volume too low.</li>
+<li>If there is a constant hum even with the noise reduction, try recording with the laptop on battery, with the power supply unplugged.</li>
+<li>To change the shortcut, open the NVDA menu, Preferences, Input gestures, and look for the Easy Rec category. There you can also create shortcuts to open the settings and the recordings folder.</li>
+<li>If a Bluetooth headset is used as the microphone, Windows may lower the sound quality of the headset itself during the recording.</li>
+</ul>
+
+<h2>What's new</h2>
+<h3>Version 0.3.2</h3>
+<ul>
+<li>Complete user guide in English.</li>
+</ul>
+<h3>Version 0.3.1</h3>
+<ul>
+<li>Fixed the voice of NVDA being heard twice with the NVDA and microphone option on Windows 10.</li>
+<li>The noise reduction no longer cuts the beginning of words spoken quietly.</li>
+</ul>
+<h3>Version 0.3.0</h3>
+<ul>
+<li>New option: Reduce the background noise of the microphone.</li>
+<li>Measuring the leak of the headphones is more reliable.</li>
+<li>Your voice is always in the center, also in stereo recordings.</li>
+</ul>
+<h3>Version 0.2.0</h3>
+<ul>
+<li>Fixed the voice of NVDA being heard twice when the sound of the headphones leaks into the microphone.</li>
+<li>A microphone whose name Windows does not provide is listed as Unnamed microphone, instead of a sequence of numbers.</li>
+</ul>
+
 <h2>Requirements</h2>
-<p>NVDA 2024.1 or later. Recording only NVDA needs Windows 11 or a recent version of Windows 10.</p>
+<p>NVDA 2024.1 or later. The options that record only NVDA need Windows 11 or a recent version of Windows 10. If your Windows does not allow it, Easy Rec tells you, and the options that record all the sounds of the computer remain available.</p>
 </body>
 </html>
