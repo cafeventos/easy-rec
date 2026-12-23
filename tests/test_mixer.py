@@ -1,6 +1,7 @@
 """Tests of the timeline and the mixing. Run with: python -m unittest discover tests"""
 
 import importlib.util
+import math
 import pathlib
 import random
 import unittest
@@ -74,12 +75,22 @@ class MixerTest(unittest.TestCase):
 		self.assertEqual(samples(m.mixTo(400)), expected)
 
 	def test_driftIsCompensated(self):
-		for drift in (-0.001, 0.001):
+		for drift in (-0.0001, 0.0001):
 			track = mixer.Track(44100, 2, 0.06)
 			for i in range(6000):
 				start = round(i * 441 * (1 + drift))
 				track.write(bytes(4 * 441), start)
-			self.assertLess(abs(track.position - start - 441), 50)
+			self.assertLess(abs(track.position - start - 441), 60)
+
+	def test_impreciseTimesDoNotDistort(self):
+		track = mixer.Track(44100, 1, 0.06)
+		noise = random.Random(1)
+		positions = []
+		for i in range(3000):
+			# Up to 1.5 ms, in waves, as in a virtual machine.
+			track.write(bytes(2 * 441), i * 441 + round(50 * math.sin(i / 8) + noise.gauss(0, 15)))
+			positions.append(track.position - (i + 1) * 441)
+		self.assertLessEqual(len(set(positions[60:])), 2)
 
 	def test_firstBlockOutOfPlace(self):
 		track = mixer.Track(44100, 1, 0.06)

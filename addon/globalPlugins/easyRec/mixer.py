@@ -8,13 +8,14 @@ All sound is 16 bit PCM. "Frames" are samples per channel.
 
 from array import array
 
-#: Weight of each new block in the average of the deviation from the clock.
-SMOOTHING = 0.01
+#: Weight of each new block in the average of the deviation from the clock. Corresponds to some 10 seconds,
+#: so that the imprecision of the times isn't taken for a drift, which would distort the voice.
+SMOOTHING = 0.001
 #: Blocks whose average deviation corrects the place of the first one, which may be imprecise.
 #: They arrive in half a second, during the countdown.
 SETTLING_BLOCKS = 50
 #: Average deviation from which the drift of a device is compensated, in seconds.
-MAX_DRIFT = 0.0001
+MAX_DRIFT = 0.0002
 #: Deviation considered a real gap when Windows says that sound was lost, in seconds.
 MAX_REPORTED_JUMP = 0.003
 
