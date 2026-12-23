@@ -24,9 +24,8 @@ MAX_FREQUENCY = 9000
 #: Delays considered, in seconds.
 MIN_DELAY = -0.03
 MAX_DELAY = 0.2
-#: How much the delay found in an excerpt has to stand out from the others to be trusted by itself.
-#: Someone talking may reach 80 by chance. A leak in silence is above 100, even if weak.
-MIN_CONFIDENCE = 100
+#: When there is a single excerpt, how much the delay found has to stand out from the others to be trusted.
+MIN_CONFIDENCE = 30
 #: Difference tolerated between the delays of different excerpts, in frames.
 TOLERANCE = 12
 
@@ -100,13 +99,10 @@ def measureDelays(reference: bytes, microphone: bytes, channels: int, rate: int)
 	"""
 	ref = array("h", reference)[::channels]
 	mic = array("h", microphone)[::channels]
-	# Windows delivers nothing while the computer is silent, so the reference may end right after the last beep.
-	size = max(len(ref), len(mic))
-	for signal in (ref, mic):
-		signal.extend([0] * (size - len(signal)))
+	size = min(len(ref), len(mic))
 	return [
 		_measure(ref[start : start + WINDOW], mic[start : start + WINDOW], rate)
-		for start in _findExcerpts(ref)
+		for start in _findExcerpts(ref[:size])
 	]
 
 
@@ -117,7 +113,6 @@ def chooseDelay(measures: list[tuple[int, float]]) -> int | None:
 	for delay, _confidence in reversed(measures):
 		if sum(abs(delay - other) <= TOLERANCE for other, _c in measures) >= 2:
 			return delay
-	for delay, confidence in reversed(measures):
-		if confidence >= MIN_CONFIDENCE:
-			return delay
+	if len(measures) == 1 and measures[0][1] >= MIN_CONFIDENCE:
+		return measures[0][0]
 	return None
