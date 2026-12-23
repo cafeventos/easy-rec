@@ -14,21 +14,26 @@ jobs:
       - if: matrix.card == 'cable'
         uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
       - if: matrix.card == 'scream'
+        timeout-minutes: 3
         shell: powershell
         run: |
-          curl.exe -sSfL -o scream.zip https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip
-          Expand-Archive scream.zip scream
-          Get-ChildItem -Recurse scream | ForEach-Object FullName
-          $cat = (Get-ChildItem -Recurse scream -Filter *.cat | Where-Object FullName -match x64 | Select-Object -First 1).FullName
-          $inf = (Get-ChildItem -Recurse scream -Filter *.inf | Where-Object FullName -match x64 | Select-Object -First 1).FullName
-          $cert = (Get-AuthenticodeSignature $cat).SignerCertificate
-          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $store.Open("ReadWrite"); $store.Add($cert)
-          $dev = (Get-ChildItem -Recurse scream -Filter devcon*.exe | Where-Object FullName -match x64 | Select-Object -First 1).FullName
-          & $dev install $inf *Scream
+          curl.exe -sSfL -o v.zip https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip
+          Expand-Archive v.zip v
+          Get-ChildItem -Recurse v | ForEach-Object FullName
+          $cat = (Get-ChildItem -Recurse v -Filter *.cat | Select-Object -First 1).FullName
+          $inf = (Get-ChildItem -Recurse v -Filter *.inf | Select-Object -First 1).FullName
+          $sig = Get-AuthenticodeSignature $cat; $sig | Format-List | Out-String
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $store.Open("ReadWrite"); $store.Add($sig.SignerCertificate)
+          Select-String -Path $inf -Pattern "ROOT|%.*=.*," | Out-String
+          git clone -q --depth 1 https://github.com/LABSN/sound-ci-helpers h
+          $id = (Select-String -Path $inf -Pattern "(ROOT\\\w+)" | Select-Object -First 1).Matches[0].Value
+          & h\windows\devcon.exe install $inf $id
           Restart-Service AudioEndpointBuilder -Force; Start-Service AudioSrv
-          Get-PnpDevice -Class MEDIA | Format-List
+          Get-PnpDevice -Class MEDIA | Format-List Status,FriendlyName,InstanceId
       - shell: pwsh
         run: |
           $t = Start-Process python -PassThru -ArgumentList "tests\nvda\tone.py"
           Start-Sleep 6
           python diag2.py $t.Id
+          pip install -q pyaudiowpatch
+          python control.py
