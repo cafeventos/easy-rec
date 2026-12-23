@@ -83,7 +83,8 @@ def main():
 			]
 			distances = separation(*parts)
 			print(f"     separation of the voices, in frames, and confidence: {distances}")
-			reliable = [d for d, confidence in distances if confidence > 10]
+			# The simulated leak is weaker, so its measures are less certain.
+			reliable = [d for d, confidence in distances if confidence > (25 if r["leaky"] else 10)]
 			check(len(reliable) >= 4, f"{name}: measured the separation")
 			if r["aligned"]:
 				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
@@ -107,9 +108,9 @@ def main():
 		elif ("Mic" in r["source"]) if card == "vbcable" else ("computer" in r["source"]):
 			check(peak > 3500, f"{name}: has speech")
 			if r["reduceNoise"]:
-				step = RATE // 50
-				print("     level every 20 ms:", [max(samples[i : i + step]) for i in range(0, len(samples), step)])
-				check(20 < tone < previousTone * 0.4, f"{name}: the constant sound is lower")
+				# Before the speech.
+				quiet = max(map(abs, samples[RATE // 10 : RATE // 4]))
+				check(20 < quiet < previousTone * 0.4, f"{name}: the constant sound is lower, {quiet}")
 			else:
 				check(tone > 300, f"{name}: has the sound of the other program")
 				previousTone = tone

@@ -36,7 +36,7 @@ MICROPHONE_MAX_JUMP = 0.06
 MIX_DELAY = 0.1
 #: Pause between the single beep and the recording when there is no countdown, so that the beep is not recorded.
 BEEP_MARGIN = 0.6
-#: How long after the last beep its sound is analysed, in seconds. Has to include the whole excerpt that is analysed.
+#: How long after each beep its sound is analysed, in seconds. Has to include the whole excerpt that is analysed.
 ANALYSIS_DELAY = 0.45
 #: How long to wait for the analysis at the end of the countdown, in seconds.
 ANALYSIS_TIMEOUT = 2
@@ -178,6 +178,8 @@ class Recorder(threading.Thread):
 		begin = wasapi.clock()
 		beeps = [begin + i for i in range(self._options.countdown)] or [begin]
 		end = beeps[-1] + (1 if self._options.countdown else BEEP_MARGIN)
+		# Each beep is analysed as soon as it was heard, so that a slow computer has time for all of them.
+		toAnalyse = list(beeps) if len(self._captures) == 2 else []
 		analysis = None
 		noticeGiven = False
 		while (now := wasapi.clock()) < end or (
@@ -186,13 +188,14 @@ class Recorder(threading.Thread):
 			if self._stopRequested.is_set():
 				return False
 			if beeps and now >= beeps[0]:
-				lastBeep = beeps.pop(0)
+				beeps.pop(0)
 				self._onBeep()
-			elif not beeps and not analysis and len(self._captures) == 2 and now >= lastBeep + ANALYSIS_DELAY:
+			elif toAnalyse and now >= toAnalyse[0] + ANALYSIS_DELAY:
+				start = self._toFrames(toAnalyse.pop(0))
 				# In another thread because the captures have to be read in the meantime.
 				analysis = threading.Thread(
 					target=self._analyse,
-					args=[t.peek() for t in self._tracks.tracks],
+					args=(start, *(t.peek() for t in self._tracks.tracks), analysis),
 					name="easyRec.analysis",
 					daemon=True,
 				)
@@ -201,6 +204,7 @@ class Recorder(threading.Thread):
 				noticeGiven = True
 				self._onRecording()
 			self._readCaptures()
+		self.microphoneDelay = alignment.chooseDelay(self.delayMeasures)
 		delays = [0] * len(self._captures)
 		if self.microphoneDelay:
 			# The sound of the computer waits for the microphone, or the other way round.
@@ -208,17 +212,20 @@ class Recorder(threading.Thread):
 		self._tracks.start(self._toFrames(wasapi.clock()), delays)
 		return True
 
-	def _analyse(self, computer: bytes, microphone: bytes):
-		self.delayMeasures = alignment.measureDelays(
-			computer,
-			self._options.channels,
-			microphone,
-			SAMPLE_RATE,
-		)
-		self.microphoneDelay = alignment.chooseDelay(self.delayMeasures)
+	def _analyse(self, start: int, computer: bytes, microphone: bytes, previous: threading.Thread | None):
+		"""Analyses what was captured since a beep, which is at the given position."""
 		if self._noiseReducer:
 			# The last second is enough.
 			self._noiseReducer.learn(microphone[-2 * SAMPLE_RATE :])
+		measures = alignment.measureDelays(
+			computer[start * 2 * self._options.channels :],
+			self._options.channels,
+			microphone[start * 2 :],
+			SAMPLE_RATE,
+		)
+		if previous:
+			previous.join()
+		self.delayMeasures += measures
 
 	def _writeTo(self, output: "_WavWriter"):
 		tracks = self._tracks
