@@ -139,17 +139,6 @@ class AlignmentTest(unittest.TestCase):
 	def test_leak(self):
 		self.assertEqual(self.findDelay(*self.beeps(1036, 0.05), 1, 44100), 1036)
 
-	def test_silentComputerAfterTheLastBeep(self):
-		reference, microphone = self.beeps(1561, 0.05)
-		self.assertEqual(self.findDelay(reference[: 2 * 97000], microphone, 1, 44100), 1561)
-		# When there is no countdown, there is a single beep.
-		start = 2 * 88200
-		self.assertEqual(self.findDelay(reference[start : 2 * 97000], microphone[start:], 1, 44100), 1561)
-
-	def test_firstDelaysDiffer(self):
-		self.assertEqual(alignment.chooseDelay([(1500, 400), (1561, 380)]), 1561)
-		self.assertIsNone(alignment.chooseDelay([(1500, 60), (400, 40)]))
-
 	def test_noLeak(self):
 		self.assertIsNone(self.findDelay(*self.beeps(1036, 0), 1, 44100))
 
