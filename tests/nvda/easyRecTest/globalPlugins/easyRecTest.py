@@ -108,7 +108,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			conf["source"], conf["stereo"], conf["countdown"] = source, stereo, countdown
 			before = set(os.listdir(OUTPUT))
 			self.press()
-			time.sleep(3.6 if countdown else 1)
+			time.sleep(3.6 if countdown else 1.2)
 			sentAt = time.perf_counter()
 			onMain(lambda: speech.speakMessage(SENTENCE))
 			if busy:
@@ -129,6 +129,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"source": source,
 					"busy": busy,
 					"lostBlocks": lastRecorder.lostBlocks,
+					"microphoneDelay": lastRecorder.microphoneDelay,
 					"channels": 2 if stereo else 1,
 					"files": sorted(set(os.listdir(OUTPUT)) - before),
 					"speechToStop": stoppedAt - sentAt,

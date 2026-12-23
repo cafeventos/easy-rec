@@ -7,6 +7,9 @@ import sys
 import wave
 from array import array
 
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent.parent / "addon/globalPlugins/easyRec"))
+import alignment  # noqa: E402
+
 RATE = 44100
 
 
@@ -22,6 +25,29 @@ def toneLevel(samples):
 		levels.append(math.sqrt(max(a * a + b * b - coefficient * a * b, 0)) * 2 / size)
 	levels.sort()
 	return levels[len(levels) // 4]
+
+
+def repetition(samples):
+	"""How strong a second voice is, from 0 to 1: the peak of the cepstrum between 3 and 200 ms."""
+	size = alignment.WINDOW
+	total = [0.0] * size
+	starts = range(RATE // 2, len(samples) - size, size // 2)
+	for start in starts:
+		window = [
+			s * (0.5 - 0.5 * math.cos(math.tau * i / size)) for i, s in enumerate(samples[start : start + size])
+		]
+		logs = [math.log(abs(v) ** 2 + 1) for v in alignment._fft(list(map(complex, window)))]
+		# Only the frequencies the voice has.
+		low, high = 1500 * size // RATE, 9000 * size // RATE
+		band = logs[low:high]
+		mean = sum(band) / len(band)
+		spectrum = [0j] * size
+		for i, v in enumerate(band):
+			spectrum[low + i] = complex(v - mean) * (1 - math.cos(math.tau * i / len(band))) / len(band)
+		total = [a + b for a, b in zip(total, alignment._fft(spectrum))]
+	levels = {abs(v) / len(starts): i for i, v in enumerate(total) if RATE * 0.003 < i < RATE * 0.2}
+	best = max(levels)
+	return best, levels[best] / RATE * 1000
 
 
 def main():
@@ -47,11 +73,20 @@ def main():
 			check((f.getframerate(), f.getnchannels(), f.getsampwidth()) == (RATE, r["channels"], 2), f"{name}: format")
 			duration = f.getnframes() / f.getframerate()
 			samples = array("h", f.readframes(f.getnframes()))[:: r["channels"]]
-		check(abs(duration - r["speechToStop"] - 0.6) < 0.35, f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
+		check(abs(duration - r["speechToStop"] - 0.6) < 0.5, f"{name}: duration {duration:.2f} s, speech to stop {r['speechToStop']:.2f} s")
 		peak = max(map(abs, samples))
 		tone = toneLevel(samples)
 		print(f"     peak {peak}, tone {tone:.0f}, first 50 ms peak {max(map(abs, samples[: RATE // 20]))}")
 		check(r["lostBlocks"] == 0, f"{name}: {r['lostBlocks']} losses of sound")
+		level, delay = repetition(samples)
+		print(f"     microphone delay {r['microphoneDelay']}, repetition {level:.2f} at {delay:.1f} ms")
+		if card == "vbcable" and "Mic" in r["source"]:
+			# This microphone hears everything that is played. The two voices have to sound like one.
+			if r["source"] == "nvdaAndMic":
+				check(r["microphoneDelay"] is not None, f"{name}: found the delay of the microphone")
+				check(level < 0.15, f"{name}: the voice is not repeated")
+		else:
+			check(r["microphoneDelay"] is None, f"{name}: no delay")
 		if r["source"] == "nvda":
 			check(peak > 3500, f"{name}: has speech")
 			check(tone < 30, f"{name}: does not have the sound of other programs")

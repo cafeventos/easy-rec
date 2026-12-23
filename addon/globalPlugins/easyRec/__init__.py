@@ -10,8 +10,8 @@ import config
 import globalPluginHandler
 import globalVars
 import gui
+import nvwave
 import speech
-import tones
 import ui
 import wx
 from logHandler import log
@@ -23,6 +23,8 @@ addonHandler.initTranslation()
 
 ADDON_SUMMARY = "Easy Rec"
 COUNTDOWN_SECONDS = 3
+# It has a sweep of high frequencies, which allows finding the delay of the microphone. See alignment.py.
+BEEP_FILE = os.path.join(os.path.dirname(__file__), "beep.wav")
 
 
 def disableInSecureMode(cls):
@@ -138,7 +140,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		)
 		self._recorder = recorder.Recorder(
 			options,
-			onBeep=lambda: tones.beep(880, 80),
+			onBeep=self._beep,
 			onRecording=self._silenceSpeech,
 			onFinished=lambda duration, error: wx.CallAfter(
 				self._onFinished,
@@ -149,21 +151,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		)
 		self._recorder.start()
 
+	def _beep(self):
+		"""Called by the recording thread, which can't wait for the sound device to be opened."""
+		threading.Thread(target=nvwave.playWaveFile, args=[BEEP_FILE], daemon=True).start()
+
 	def _silenceSpeech(self):
 		"""Called by the recording thread, so that the recording doesn't start in the middle of a sentence."""
-		done = threading.Event()
-
-		def cancel():
-			speech.cancelSpeech()
-			done.set()
-
-		wx.CallAfter(cancel)
-		done.wait(0.3)
+		wx.CallAfter(speech.cancelSpeech)
 
 	def _onFinished(self, options: recorder.Options, duration: float, error: Exception | None):
-		lostBlocks = self._recorder.lostBlocks
+		log.info(
+			f"Easy Rec: {duration:.2f} seconds recorded, {self._recorder.lostBlocks} losses of sound, "
+			f"microphone delay {self._recorder.microphoneDelay} frames, {options}",
+		)
 		self._recorder = None
-		log.info(f"Easy Rec: {duration:.2f} seconds recorded, {lostBlocks} losses of sound, {options}")
 		if self._terminating:
 			return
 		if error:

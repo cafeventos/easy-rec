@@ -163,6 +163,19 @@ def _method(index: int, *argTypes):
 	return ctypes.WINFUNCTYPE(HRESULT, *argTypes)(index, f"method{index}")
 
 
+def _quickMethod(index: int, *argTypes):
+	"""For methods that return immediately. Does not let other threads of NVDA run during the call,
+	since a busy one would take several milliseconds to give the turn back.
+	"""
+
+	class Prototype(ctypes._CFuncPtr):
+		_argtypes_ = argTypes
+		_restype_ = HRESULT
+		_flags_ = ctypes._FUNCFLAG_STDCALL | ctypes._FUNCFLAG_PYTHONAPI
+
+	return Prototype(index, f"method{index}")
+
+
 _release = ctypes.WINFUNCTYPE(c_uint32)(2, "Release")
 _enumAudioEndpoints = _method(3, c_uint32, c_uint32, c_void_p)
 _getDefaultAudioEndpoint = _method(4, c_uint32, c_uint32, c_void_p)
@@ -179,9 +192,9 @@ _clientStart = _method(10)
 _clientStop = _method(11)
 _clientSetEventHandle = _method(13, c_void_p)
 _clientGetService = _method(14, c_void_p, c_void_p)
-_captureGetBuffer = _method(3, c_void_p, c_void_p, c_void_p, c_void_p, c_void_p)
-_captureReleaseBuffer = _method(4, c_uint32)
-_captureGetNextPacketSize = _method(5, c_void_p)
+_captureGetBuffer = _quickMethod(3, c_void_p, c_void_p, c_void_p, c_void_p, c_void_p)
+_captureReleaseBuffer = _quickMethod(4, c_uint32)
+_captureGetNextPacketSize = _quickMethod(5, c_void_p)
 
 
 @contextlib.contextmanager

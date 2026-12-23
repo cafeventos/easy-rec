@@ -68,6 +68,22 @@ class Track:
 			self._buffer += bytes(missing * self._frameSize)
 			self.position = position
 
+	def peek(self) -> bytes:
+		"""Returns everything that was not read yet, without removing it."""
+		return bytes(self._buffer)
+
+	def seek(self, position: int):
+		"""Discards what is before the given position, from which the next reading starts.
+
+		If it was already discarded, it is replaced by silence.
+		"""
+		skip = position - (self.position - len(self._buffer) // self._frameSize)
+		if skip >= 0:
+			self.padTo(position)
+			del self._buffer[: skip * self._frameSize]
+		else:
+			self._buffer[:0] = bytes(-skip * self._frameSize)
+
 	def read(self, frames: int) -> bytes:
 		size = frames * self._frameSize
 		data = bytes(self._buffer[:size])
@@ -76,11 +92,25 @@ class Track:
 
 
 class Mixer:
-	"""Joins the tracks in a single sequence of blocks."""
+	"""Joins the tracks in a single sequence of blocks.
+
+	Nothing is mixed until L{start} is called, but the tracks can already be written.
+	"""
 
 	def __init__(self, rate: int, channels: int, trackCount: int):
 		self.tracks = [Track(rate, channels) for _i in range(trackCount)]
+		self._delays = [0] * trackCount
 		self.position = 0
+
+	def start(self, position: int, delays: list[int]):
+		"""Sets where the mix starts.
+
+		@param delays: how many frames to delay each track, 0 or more.
+		"""
+		self.position = position
+		self._delays = delays
+		for track, delay in zip(self.tracks, delays, strict=True):
+			track.seek(position - delay)
 
 	def mixTo(self, position: int) -> bytes:
 		"""Returns the mixed sound from the end of the last call up to the given position."""
@@ -88,8 +118,8 @@ class Mixer:
 		if frames <= 0:
 			return b""
 		result = b""
-		for track in self.tracks:
-			track.padTo(position)
+		for track, delay in zip(self.tracks, self._delays, strict=True):
+			track.padTo(position - delay)
 			block = track.read(frames)
 			result = addClipped(result, block) if result else block
 		self.position = position
