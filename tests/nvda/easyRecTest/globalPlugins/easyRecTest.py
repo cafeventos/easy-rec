@@ -151,12 +151,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		wx.CallAfter(self.saveErrorAndClose)
 		time.sleep(2)
 		self.results["recorderAfterError"] = easyRec._recorder is not None
+		conf["microphone"] = conf["microphoneName"] = conf["folder"] = ""
+		conf["stereo"] = True
 		wx.CallAfter(easyRec._onSettingsMenu, None)
 		time.sleep(4)
 		onMain(self.saveSettingsDialog)
 		time.sleep(2)
-		conf["microphone"] = conf["microphoneName"] = conf["folder"] = ""
-		conf["source"] = "nvda"
 		self.results["defaultFolder"] = settings.getFolder()
 
 	def saveErrorAndClose(self):

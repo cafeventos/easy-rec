@@ -97,7 +97,10 @@ jobs:
           python tests\nvda\check.py out ${{ matrix.card }}
       - name: Errors in the NVDA log
         if: always()
-        run: if (Test-Path out\nvda.log) { Select-String -Path out\nvda.log -Pattern "ERROR|CRITICAL|easyRec|Traceback" -Context 0,12 | Out-String -Width 220 | Select-Object -First 1 }
+        run: if (Test-Path out\nvda.log) { Select-String -Path out\nvda.log -Pattern "^(ERROR|CRITICAL|WARNING)" -Context 0,12 | Out-String -Width 220 }
+      - name: Settings screenshot, in base64
+        if: matrix.nvda == '2026.3.3' && matrix.card == 'mtt'
+        run: '"PNG:" + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\out\settings.png"))'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

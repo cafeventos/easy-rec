@@ -113,13 +113,18 @@ class Recorder(threading.Thread):
 			except OSError as e:
 				raise MicrophoneError from e
 
-	def _waitForStart(self) -> bool:
+	def _waitForStart(self, captures: list[wasapi.Capture]) -> bool:
 		"""Runs the countdown. Returns False if it was cancelled."""
 		waits = [1.0] * self._options.countdown or [BEEP_MARGIN]
 		for wait in waits:
 			self._onBeep()
-			if self._stopRequested.wait(wait):
-				return False
+			end = time.perf_counter() + wait
+			while (remaining := end - time.perf_counter()) > 0:
+				if self._stopRequested.wait(min(remaining, 0.1)):
+					return False
+				for capture in captures:
+					# Keeps the buffers of Windows from filling up.
+					capture.discard()
 		return True
 
 	def _record(self):
@@ -128,7 +133,7 @@ class Recorder(threading.Thread):
 			# The sources are opened before the countdown,
 			# since a Bluetooth headset may take a while to turn its microphone on.
 			self._openCaptures(captures)
-			if not self._waitForStart():
+			if not self._waitForStart(captures):
 				return
 			self._onRecording()
 			os.makedirs(os.path.dirname(self._options.path), exist_ok=True)
